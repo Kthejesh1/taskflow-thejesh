@@ -1,23 +1,47 @@
 import { useState } from 'react'
-import { Link as RouterLink, useNavigate, useLocation } from 'react-router-dom'
-import {
-  Alert,
-  Box,
-  Button,
-  Link,
-  Paper,
-  TextField,
-  Typography,
-} from '@mui/material'
+import { Link, useNavigate, useLocation } from 'react-router-dom'
 import styled from 'styled-components'
-import { api, ApiError } from '../lib/api'
+import { Button } from '../libs/ui/Button'
+import { FieldGroup, FieldError, Input, Label } from '../libs/ui/Input'
+import { Alert } from '../libs/ui/Alert'
+import { Stack } from '../libs/layout/Stack'
+import { PageTitle, Subtitle } from '../libs/layout/PageTitle'
 import { validateLogin } from '../lib/validation'
 import { useAuth } from '../context/AuthContext'
+import { login, MockApiError } from '../mock/mockApi'
 
-const AuthPaper = styled(Paper)`
+const AuthWrap = styled.div`
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: ${({ theme }) => `${theme.space.xl} ${theme.space.md}`};
+`
+
+const AuthCard = styled.div`
+  width: 100%;
   max-width: 420px;
-  margin: ${({ theme }) => theme.spacing(4, 'auto', 0)};
-  padding: ${({ theme }) => theme.spacing(3)};
+  background: ${({ theme }) => theme.colors.surface};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.space.lg};
+  box-shadow: ${({ theme }) => theme.shadow.md};
+`
+
+const FooterLink = styled.div`
+  margin-top: ${({ theme }) => theme.space.md};
+  text-align: center;
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.colors.textMuted};
+
+  a {
+    color: ${({ theme }) => theme.colors.primary};
+    font-weight: 600;
+    text-decoration: none;
+    &:hover {
+      text-decoration: underline;
+    }
+  }
 `
 
 export function LoginPage() {
@@ -30,12 +54,12 @@ export function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
-  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    setSubmitError(null)
+    setError(null)
     const v = validateLogin({ email, password })
     if (v) {
       setFieldErrors(v)
@@ -44,18 +68,15 @@ export function LoginPage() {
     setFieldErrors({})
     setLoading(true)
     try {
-      const res = await api.login({
-        email: email.trim(),
-        password,
-      })
+      const res = await login(email.trim(), password)
       setSession({ token: res.token, user: res.user })
       navigate(from, { replace: true })
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof MockApiError) {
         if (err.fields) setFieldErrors(err.fields)
-        setSubmitError(err.message)
+        setError(err.message === 'unauthorized' ? 'Invalid email or password' : err.message)
       } else {
-        setSubmitError('Something went wrong')
+        setError('Something went wrong')
       }
     } finally {
       setLoading(false)
@@ -63,64 +84,52 @@ export function LoginPage() {
   }
 
   return (
-    <Box sx={{ px: 2 }}>
-      <Typography variant="h4" component="h1" gutterBottom align="center">
-        TaskFlow
-      </Typography>
-      <Typography
-        variant="body2"
-        color="text.secondary"
-        align="center"
-        sx={{ mb: 2 }}
-      >
-        Sign in to continue
-      </Typography>
-      <AuthPaper elevation={2}>
+    <AuthWrap>
+      <Stack $gap="sm" style={{ textAlign: 'center', marginBottom: 24 }}>
+        <PageTitle style={{ marginBottom: 0 }}>TaskFlow</PageTitle>
+        <Subtitle style={{ marginBottom: 0 }}>Sign in to continue</Subtitle>
+      </Stack>
+      <AuthCard>
         <form onSubmit={handleSubmit} noValidate>
-          {submitError && (
-            <Alert severity="error" sx={{ mb: 2 }}>
-              {submitError}
+          {error && (
+            <Alert $tone="error" style={{ marginBottom: 16 }}>
+              {error}
             </Alert>
           )}
-          <TextField
-            fullWidth
-            label="Email"
-            type="email"
-            autoComplete="email"
-            margin="normal"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            error={Boolean(fieldErrors.email)}
-            helperText={fieldErrors.email}
-          />
-          <TextField
-            fullWidth
-            label="Password"
-            type="password"
-            autoComplete="current-password"
-            margin="normal"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            error={Boolean(fieldErrors.password)}
-            helperText={fieldErrors.password}
-          />
-          <Button
-            type="submit"
-            fullWidth
-            variant="contained"
-            sx={{ mt: 2 }}
-            disabled={loading}
-          >
+          <FieldGroup>
+            <Label htmlFor="login-email">Email</Label>
+            <Input
+              id="login-email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              aria-invalid={Boolean(fieldErrors.email)}
+            />
+            {fieldErrors.email && <FieldError>{fieldErrors.email}</FieldError>}
+          </FieldGroup>
+          <FieldGroup>
+            <Label htmlFor="login-password">Password</Label>
+            <Input
+              id="login-password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              aria-invalid={Boolean(fieldErrors.password)}
+            />
+            {fieldErrors.password && (
+              <FieldError>{fieldErrors.password}</FieldError>
+            )}
+          </FieldGroup>
+          <Button type="submit" $fullWidth disabled={loading}>
             {loading ? 'Signing in…' : 'Sign in'}
           </Button>
         </form>
-        <Typography variant="body2" sx={{ mt: 2 }} align="center">
-          No account?{' '}
-          <Link component={RouterLink} to="/register">
-            Register
-          </Link>
-        </Typography>
-      </AuthPaper>
-    </Box>
+        <FooterLink>
+          No account? <Link to="/register">Register</Link>
+        </FooterLink>
+      </AuthCard>
+    </AuthWrap>
   )
 }

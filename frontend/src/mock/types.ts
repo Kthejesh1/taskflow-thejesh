@@ -5,6 +5,9 @@ export interface User {
   id: string
   name: string
   email: string
+  /** Plain text for mock only */
+  password: string
+  created_at: string
 }
 
 export interface Project {
@@ -26,17 +29,16 @@ export interface Task {
   due_date: string | null
   created_at: string
   updated_at: string
+  created_by: string
 }
 
-export interface ProjectWithTasks extends Project {
-  tasks: Task[]
+export interface UserPublic {
+  id: string
+  name: string
+  email: string
 }
 
-export interface ApiValidationError {
-  error: 'validation failed'
-  fields: Record<string, string>
-}
-
-export interface ApiSimpleError {
-  error: string
+export interface AuthResponse {
+  token: string
+  user: UserPublic
 }

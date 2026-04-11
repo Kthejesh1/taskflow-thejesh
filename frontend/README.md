@@ -1,46 +1,46 @@
-# Getting Started with Create React App
+# TaskFlow (frontend)
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+Take-home UI for **TaskFlow**: login/register, projects, tasks with filters, modals, and optimistic task status updates.
 
-## Available Scripts
+## Stack
 
-In the project directory, you can run:
+- **Create React App** (TypeScript)
+- **styled-components** (only styling layer — no MUI/Tailwind)
+- **React Router v6**
+- **In-memory mock API** under [`src/mock/`](src/mock/) (`mockApi.ts`, `seed.ts`, `store.ts`) — replace calls with real `fetch` to your backend when ready
 
-### `npm start`
+## Component library
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+Reusable primitives live in [`src/libs/`](src/libs/):
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+- `libs/ui` — Button, Input, TextArea, Select, Card, Modal, Spinner, Alert, Navbar
+- `libs/layout` — Container, Stack, Row, PageTitle
+- `libs/theme.ts` + `libs/globalStyle.ts` — design tokens and global reset
 
-### `npm test`
+## Run locally
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+```bash
+npm install
+npm start
+```
 
-### `npm run build`
+Open [http://localhost:3000](http://localhost:3000). You will be redirected to `/login` until authenticated.
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+## Test credentials (mock seed)
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+```
+Email:    test@example.com
+Password: password123
+```
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+## Integrating a real API
 
-### `npm run eject`
+1. Keep response shapes aligned with [`src/mock/types.ts`](src/mock/types.ts) (same as the assignment / Appendix A).
+2. Implement HTTP calls (e.g. in `src/api/client.ts`) and swap page logic from `mock/*` imports to that client.
+3. Remove or bypass `syncAuthSession` / `revokeSession` if your backend uses opaque JWT validation only.
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
+## Scripts
 
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
-
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
+- `npm start` — dev server  
+- `npm run build` — production build  
+- `npm test` — tests (CI: `CI=true npm test -- --watchAll=false`)

@@ -1,23 +1,47 @@
 import { useState } from 'react'
-import { Link as RouterLink, useNavigate } from 'react-router-dom'
-import {
-  Alert,
-  Box,
-  Button,
-  Link,
-  Paper,
-  TextField,
-  Typography,
-} from '@mui/material'
+import { Link, useNavigate } from 'react-router-dom'
 import styled from 'styled-components'
-import { api, ApiError } from '../lib/api'
+import { Button } from '../libs/ui/Button'
+import { FieldGroup, FieldError, Input, Label } from '../libs/ui/Input'
+import { Alert } from '../libs/ui/Alert'
+import { Stack } from '../libs/layout/Stack'
+import { PageTitle, Subtitle } from '../libs/layout/PageTitle'
 import { validateRegister } from '../lib/validation'
 import { useAuth } from '../context/AuthContext'
+import { register, MockApiError } from '../mock/mockApi'
 
-const AuthPaper = styled(Paper)`
+const AuthWrap = styled.div`
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: ${({ theme }) => `${theme.space.xl} ${theme.space.md}`};
+`
+
+const AuthCard = styled.div`
+  width: 100%;
   max-width: 420px;
-  margin: ${({ theme }) => theme.spacing(4, 'auto', 0)};
-  padding: ${({ theme }) => theme.spacing(3)};
+  background: ${({ theme }) => theme.colors.surface};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.space.lg};
+  box-shadow: ${({ theme }) => theme.shadow.md};
+`
+
+const FooterLink = styled.div`
+  margin-top: ${({ theme }) => theme.space.md};
+  text-align: center;
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.colors.textMuted};
+
+  a {
+    color: ${({ theme }) => theme.colors.primary};
+    font-weight: 600;
+    text-decoration: none;
+    &:hover {
+      text-decoration: underline;
+    }
+  }
 `
 
 export function RegisterPage() {
@@ -27,12 +51,12 @@ export function RegisterPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
-  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    setSubmitError(null)
+    setError(null)
     const v = validateRegister({ name, email, password })
     if (v) {
       setFieldErrors(v)
@@ -41,19 +65,19 @@ export function RegisterPage() {
     setFieldErrors({})
     setLoading(true)
     try {
-      const res = await api.register({
-        name: name.trim(),
-        email: email.trim(),
-        password,
-      })
+      const res = await register(name.trim(), email.trim(), password)
       setSession({ token: res.token, user: res.user })
       navigate('/projects', { replace: true })
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof MockApiError) {
         if (err.fields) setFieldErrors(err.fields)
-        setSubmitError(err.message)
+        setError(
+          err.message === 'validation failed'
+            ? 'Please fix the fields below'
+            : err.message,
+        )
       } else {
-        setSubmitError('Something went wrong')
+        setError('Something went wrong')
       }
     } finally {
       setLoading(false)
@@ -61,74 +85,60 @@ export function RegisterPage() {
   }
 
   return (
-    <Box sx={{ px: 2 }}>
-      <Typography variant="h4" component="h1" gutterBottom align="center">
-        TaskFlow
-      </Typography>
-      <Typography
-        variant="body2"
-        color="text.secondary"
-        align="center"
-        sx={{ mb: 2 }}
-      >
-        Create an account
-      </Typography>
-      <AuthPaper elevation={2}>
+    <AuthWrap>
+      <Stack $gap="sm" style={{ textAlign: 'center', marginBottom: 24 }}>
+        <PageTitle style={{ marginBottom: 0 }}>TaskFlow</PageTitle>
+        <Subtitle style={{ marginBottom: 0 }}>Create an account</Subtitle>
+      </Stack>
+      <AuthCard>
         <form onSubmit={handleSubmit} noValidate>
-          {submitError && (
-            <Alert severity="error" sx={{ mb: 2 }}>
-              {submitError}
+          {error && (
+            <Alert $tone="error" style={{ marginBottom: 16 }}>
+              {error}
             </Alert>
           )}
-          <TextField
-            fullWidth
-            label="Name"
-            autoComplete="name"
-            margin="normal"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            error={Boolean(fieldErrors.name)}
-            helperText={fieldErrors.name}
-          />
-          <TextField
-            fullWidth
-            label="Email"
-            type="email"
-            autoComplete="email"
-            margin="normal"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            error={Boolean(fieldErrors.email)}
-            helperText={fieldErrors.email}
-          />
-          <TextField
-            fullWidth
-            label="Password"
-            type="password"
-            autoComplete="new-password"
-            margin="normal"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            error={Boolean(fieldErrors.password)}
-            helperText={fieldErrors.password}
-          />
-          <Button
-            type="submit"
-            fullWidth
-            variant="contained"
-            sx={{ mt: 2 }}
-            disabled={loading}
-          >
+          <FieldGroup>
+            <Label htmlFor="reg-name">Name</Label>
+            <Input
+              id="reg-name"
+              autoComplete="name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            {fieldErrors.name && <FieldError>{fieldErrors.name}</FieldError>}
+          </FieldGroup>
+          <FieldGroup>
+            <Label htmlFor="reg-email">Email</Label>
+            <Input
+              id="reg-email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            {fieldErrors.email && <FieldError>{fieldErrors.email}</FieldError>}
+          </FieldGroup>
+          <FieldGroup>
+            <Label htmlFor="reg-password">Password</Label>
+            <Input
+              id="reg-password"
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            {fieldErrors.password && (
+              <FieldError>{fieldErrors.password}</FieldError>
+            )}
+          </FieldGroup>
+          <Button type="submit" $fullWidth disabled={loading}>
             {loading ? 'Creating account…' : 'Register'}
           </Button>
         </form>
-        <Typography variant="body2" sx={{ mt: 2 }} align="center">
-          Already have an account?{' '}
-          <Link component={RouterLink} to="/login">
-            Sign in
-          </Link>
-        </Typography>
-      </AuthPaper>
-    </Box>
+        <FooterLink>
+          Already have an account? <Link to="/login">Sign in</Link>
+        </FooterLink>
+      </AuthCard>
+    </AuthWrap>
   )
 }

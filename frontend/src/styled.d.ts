@@ -1,5 +1,5 @@
-import type { Theme } from '@mui/material/styles'
+import type { AppTheme } from './libs/theme'
 
 declare module 'styled-components' {
-  export interface DefaultTheme extends Theme {}
+  export interface DefaultTheme extends AppTheme {}
 }

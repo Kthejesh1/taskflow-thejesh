@@ -1,64 +1,167 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link as RouterLink, useParams } from 'react-router-dom'
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  CircularProgress,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  Select,
-  Tab,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
-  Tabs,
-  Typography,
-} from '@mui/material'
-import type { Project, Task, TaskStatus } from '../types/api'
-import { api, ApiError } from '../lib/api'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import styled from 'styled-components'
+import { Button } from '../libs/ui/Button'
+import { Select } from '../libs/ui/Select'
+import { Label } from '../libs/ui/Input'
+import { Card, CardBody } from '../libs/ui/Card'
+import { Spinner } from '../libs/ui/Spinner'
+import { Alert } from '../libs/ui/Alert'
+import { PageTitle, Subtitle } from '../libs/layout/PageTitle'
+import { Row } from '../libs/layout/Stack'
 import { useAuth } from '../context/AuthContext'
-import { TaskDialog } from '../components/TaskDialog'
+import {
+  getProject,
+  listTasks,
+  listUsersPublic,
+  MockApiError,
+  updateTask,
+} from '../mock/mockApi'
+import type { Project, Task, TaskStatus } from '../mock/types'
+import type { UserPublic } from '../mock/types'
+import { TaskFormModal } from '../components/TaskFormModal'
 
-const ALL = '' as const
+const ALL = ''
+
+const TabRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.space.xs};
+  margin-bottom: ${({ theme }) => theme.space.md};
+  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+  padding-bottom: ${({ theme }) => theme.space.sm};
+`
+
+const TabBtn = styled.button<{ $active?: boolean }>`
+  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
+  border: none;
+  background: ${({ theme, $active }) =>
+    $active ? theme.colors.bg : 'transparent'};
+  color: ${({ theme, $active }) =>
+    $active ? theme.colors.text : theme.colors.textMuted};
+  font-weight: ${({ $active }) => ($active ? 600 : 500)};
+  font-size: 0.875rem;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  cursor: pointer;
+
+  &:hover {
+    background: ${({ theme }) => theme.colors.bg};
+    color: ${({ theme }) => theme.colors.text};
+  }
+`
+
+const TableWrap = styled.div`
+  overflow-x: auto;
+  margin-top: ${({ theme }) => theme.space.md};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  border-radius: ${({ theme }) => theme.radii.md};
+  background: ${({ theme }) => theme.colors.surface};
+
+  .hide-sm {
+    @media (max-width: 767px) {
+      display: none;
+    }
+  }
+`
+
+const Table = styled.table`
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+`
+
+const Th = styled.th`
+  text-align: left;
+  padding: ${({ theme }) => theme.space.sm} ${({ theme }) => theme.space.md};
+  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-weight: 600;
+  white-space: nowrap;
+`
+
+const Td = styled.td`
+  padding: ${({ theme }) => theme.space.sm} ${({ theme }) => theme.space.md};
+  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+  vertical-align: middle;
+`
+
+const TitleCell = styled.div`
+  font-weight: 600;
+`
+
+const Muted = styled.div`
+  font-size: 0.8125rem;
+  color: ${({ theme }) => theme.colors.textMuted};
+  margin-top: 2px;
+`
+
+const FilterBar = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.space.md};
+  align-items: flex-end;
+  margin-bottom: ${({ theme }) => theme.space.md};
+`
+
+const FilterField = styled.div`
+  min-width: 140px;
+`
+
+const StatusSelect = styled(Select)`
+  min-width: 140px;
+  padding: ${({ theme }) => `${theme.space.xs} ${theme.space.sm}`};
+  font-size: 0.8125rem;
+`
+
+const STATUSES: TaskStatus[] = ['todo', 'in_progress', 'done']
+
+const BackLink = styled(Link)`
+  display: inline-block;
+  margin-bottom: ${({ theme }) => theme.space.md};
+  color: ${({ theme }) => theme.colors.primary};
+  font-weight: 600;
+  font-size: 0.9375rem;
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+`
 
 export function ProjectDetailPage() {
+  const navigate = useNavigate()
   const { projectId } = useParams<{ projectId: string }>()
   const { token, user } = useAuth()
   const [project, setProject] = useState<Project | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
+  const [users, setUsers] = useState<UserPublic[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [filterStatus, setFilterStatus] = useState<TaskStatus | typeof ALL>(
-    ALL,
-  )
+  const [filterStatus, setFilterStatus] = useState<TaskStatus | typeof ALL>(ALL)
   const [filterAssignee, setFilterAssignee] = useState<string>(ALL)
-  const [taskDialogOpen, setTaskDialogOpen] = useState(false)
+  const [tab, setTab] = useState(0)
+  const [taskModalOpen, setTaskModalOpen] = useState(false)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [optimisticError, setOptimisticError] = useState<string | null>(null)
-  const [tab, setTab] = useState(0)
 
   const load = useCallback(async () => {
     if (!token || !projectId) return
     setLoading(true)
     setError(null)
     try {
-      const [proj, taskList] = await Promise.all([
-        api.getProject(token, projectId),
-        api.listTasks(token, projectId, {
+      const [proj, taskRes] = await Promise.all([
+        getProject(token, projectId),
+        listTasks(token, projectId, {
           status: filterStatus || undefined,
           assignee: filterAssignee || undefined,
         }),
       ])
       setProject(proj)
-      setTasks(taskList.tasks)
+      setTasks(taskRes.tasks)
+      setUsers(listUsersPublic())
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load project')
+      setProject(null)
+      setError(err instanceof MockApiError ? err.message : 'Failed to load')
     } finally {
       setLoading(false)
     }
@@ -67,18 +170,6 @@ export function ProjectDetailPage() {
   useEffect(() => {
     void load()
   }, [load])
-
-  const assigneeOptions = useMemo(() => {
-    const ids = new Set<string>()
-    if (user) ids.add(user.id)
-    for (const t of tasks) {
-      if (t.assignee_id) ids.add(t.assignee_id)
-    }
-    return Array.from(ids).map((id) => ({
-      id,
-      label: id === user?.id ? `${user.name} (you)` : `User ${id.slice(0, 8)}…`,
-    }))
-  }, [tasks, user])
 
   const grouped = useMemo(() => {
     const g: Record<TaskStatus, Task[]> = {
@@ -92,265 +183,204 @@ export function ProjectDetailPage() {
     return g
   }, [tasks])
 
-  async function handleStatusChange(task: Task, newStatus: TaskStatus) {
-    if (!token || task.status === newStatus) return
+  const tabStatus = STATUSES[tab] ?? 'todo'
+  const showTabs = filterStatus === ALL && filterAssignee === ALL
+  const visibleTasks = showTabs ? grouped[tabStatus] : tasks
+
+  async function handleStatusChange(task: Task, next: TaskStatus) {
+    if (!token || task.status === next) return
     const snapshot = tasks
     setOptimisticError(null)
     setTasks((prev) =>
-      prev.map((t) => (t.id === task.id ? { ...t, status: newStatus } : t)),
+      prev.map((t) => (t.id === task.id ? { ...t, status: next } : t)),
     )
     try {
-      const updated = await api.updateTask(token, task.id, {
-        status: newStatus,
-      })
+      const updated = await updateTask(token, task.id, { status: next })
       setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)))
     } catch {
       setTasks(snapshot)
-      setOptimisticError('Could not update status. Try again.')
+      setOptimisticError('Could not update status. Reverted.')
     }
   }
 
   function openNewTask() {
     setEditingTask(null)
-    setTaskDialogOpen(true)
+    setTaskModalOpen(true)
   }
 
   function openEditTask(t: Task) {
     setEditingTask(t)
-    setTaskDialogOpen(true)
+    setTaskModalOpen(true)
   }
 
   if (!projectId) {
-    return <Alert severity="error">Missing project</Alert>
+    return <Alert $tone="error">Missing project</Alert>
   }
 
   if (loading && !project) {
-    return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-        <CircularProgress />
-      </Box>
-    )
+    return <Spinner />
   }
 
   if (error && !project) {
     return (
-      <Alert severity="error">
-        {error}{' '}
-        <Button component={RouterLink} to="/projects">
+      <>
+        <Alert $tone="error" style={{ marginBottom: 16 }}>
+          {error}
+        </Alert>
+        <Button type="button" $variant="secondary" onClick={() => navigate('/projects')}>
           Back to projects
         </Button>
-      </Alert>
+      </>
     )
   }
 
-  const statusTabs: TaskStatus[] = ['todo', 'in_progress', 'done']
-  const tabStatus = statusTabs[tab] ?? 'todo'
-  const visibleTasks =
-    filterStatus === ALL && filterAssignee === ALL
-      ? grouped[tabStatus]
-      : tasks
-
   return (
-    <Box>
-      <Button component={RouterLink} to="/projects" sx={{ mb: 2 }}>
-        ← Projects
-      </Button>
-      <Box
-        sx={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
-          flexWrap: 'wrap',
-          gap: 2,
-          mb: 2,
-        }}
-      >
-        <Box>
-          <Typography variant="h4" component="h1" gutterBottom>
-            {project?.name ?? '…'}
-          </Typography>
+    <>
+      <BackLink to="/projects">← Projects</BackLink>
+
+      <Row $justify="space-between" $align="flex-start" $wrap style={{ marginBottom: 8 }}>
+        <div>
+          <PageTitle style={{ marginBottom: 8 }}>{project?.name ?? '…'}</PageTitle>
           {project?.description ? (
-            <Typography color="text.secondary">{project.description}</Typography>
+            <Subtitle style={{ marginBottom: 0 }}>{project.description}</Subtitle>
           ) : null}
-        </Box>
-        <Button variant="contained" onClick={openNewTask}>
+        </div>
+        <Button type="button" onClick={openNewTask}>
           Add task
         </Button>
-      </Box>
+      </Row>
 
       {error && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
+        <Alert $tone="info" style={{ marginBottom: 16 }}>
           {error}
         </Alert>
       )}
 
       {optimisticError && (
-        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setOptimisticError(null)}>
+        <Alert $tone="error" style={{ marginBottom: 16 }}>
           {optimisticError}
         </Alert>
       )}
 
-      <Box
-        sx={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 2,
-          mb: 2,
-          alignItems: 'center',
-        }}
-      >
-        <FormControl size="small" sx={{ minWidth: 160 }}>
-          <InputLabel id="filter-status">Status filter</InputLabel>
+      <FilterBar>
+        <FilterField>
+          <Label htmlFor="f-status" style={{ marginBottom: 4 }}>
+            Status
+          </Label>
           <Select
-            labelId="filter-status"
-            label="Status filter"
+            id="f-status"
             value={filterStatus}
             onChange={(e) =>
               setFilterStatus(e.target.value as TaskStatus | typeof ALL)
             }
           >
-            <MenuItem value={ALL}>All statuses</MenuItem>
-            <MenuItem value="todo">todo</MenuItem>
-            <MenuItem value="in_progress">in progress</MenuItem>
-            <MenuItem value="done">done</MenuItem>
+            <option value={ALL}>All</option>
+            <option value="todo">todo</option>
+            <option value="in_progress">in progress</option>
+            <option value="done">done</option>
           </Select>
-        </FormControl>
-        <FormControl size="small" sx={{ minWidth: 200 }}>
-          <InputLabel id="filter-assignee">Assignee</InputLabel>
+        </FilterField>
+        <FilterField>
+          <Label htmlFor="f-assignee" style={{ marginBottom: 4 }}>
+            Assignee
+          </Label>
           <Select
-            labelId="filter-assignee"
-            label="Assignee"
+            id="f-assignee"
             value={filterAssignee}
             onChange={(e) => setFilterAssignee(e.target.value)}
           >
-            <MenuItem value={ALL}>Anyone</MenuItem>
-            {assigneeOptions.map((o) => (
-              <MenuItem key={o.id} value={o.id}>
-                {o.label}
-              </MenuItem>
+            <option value={ALL}>Anyone</option>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.id === user?.id ? `${u.name} (you)` : u.name}
+              </option>
             ))}
           </Select>
-        </FormControl>
-      </Box>
+        </FilterField>
+      </FilterBar>
 
-      {filterStatus === ALL && filterAssignee === ALL ? (
-        <>
-          <Tabs
-            value={tab}
-            onChange={(_, v) => setTab(v)}
-            sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}
-          >
-            <Tab label={`To do (${grouped.todo.length})`} />
-            <Tab label={`In progress (${grouped.in_progress.length})`} />
-            <Tab label={`Done (${grouped.done.length})`} />
-          </Tabs>
-          <TaskTable
-            tasks={visibleTasks}
-            onEdit={openEditTask}
-            onStatusChange={handleStatusChange}
-          />
-        </>
-      ) : (
-        <TaskTable
-          tasks={visibleTasks}
-          onEdit={openEditTask}
-          onStatusChange={handleStatusChange}
-        />
+      {showTabs && (
+        <TabRow role="tablist" aria-label="Task status">
+          {STATUSES.map((s, i) => (
+            <TabBtn
+              key={s}
+              type="button"
+              role="tab"
+              aria-selected={tab === i}
+              $active={tab === i}
+              onClick={() => setTab(i)}
+            >
+              {s.replace('_', ' ')} ({grouped[s].length})
+            </TabBtn>
+          ))}
+        </TabRow>
       )}
 
+      <TableWrap>
+        <Table>
+          <thead>
+            <tr>
+              <Th>Title</Th>
+              <Th className="hide-sm">Priority</Th>
+              <Th>Status</Th>
+              <Th className="hide-sm">Due</Th>
+              <Th />
+            </tr>
+          </thead>
+          <tbody>
+            {visibleTasks.map((t) => (
+              <tr key={t.id}>
+                <Td>
+                  <TitleCell>{t.title}</TitleCell>
+                  {t.description ? <Muted>{t.description}</Muted> : null}
+                </Td>
+                <Td className="hide-sm">{t.priority}</Td>
+                <Td>
+                  <StatusSelect
+                    value={t.status}
+                    onChange={(e) =>
+                      handleStatusChange(t, e.target.value as TaskStatus)
+                    }
+                    aria-label={`Status for ${t.title}`}
+                  >
+                    {STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {s.replace('_', ' ')}
+                      </option>
+                    ))}
+                  </StatusSelect>
+                </Td>
+                <Td className="hide-sm">{t.due_date ?? '—'}</Td>
+                <Td>
+                  <Button type="button" $variant="ghost" onClick={() => openEditTask(t)}>
+                    Edit
+                  </Button>
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      </TableWrap>
+
       {visibleTasks.length === 0 && !loading && (
-        <Card variant="outlined" sx={{ mt: 2 }}>
-          <CardContent>
-            <Typography color="text.secondary">
-              No tasks match the current filters.
-            </Typography>
-          </CardContent>
+        <Card style={{ marginTop: 16 }}>
+          <CardBody>
+            <Muted>No tasks match the current view.</Muted>
+          </CardBody>
         </Card>
       )}
 
-      {token && (
-        <TaskDialog
-          open={taskDialogOpen}
-          onClose={() => setTaskDialogOpen(false)}
+      {token && projectId && (
+        <TaskFormModal
+          open={taskModalOpen}
+          onClose={() => setTaskModalOpen(false)}
           token={token}
           projectId={projectId}
           task={editingTask}
-          assigneeOptions={assigneeOptions}
-          onSaved={() => {
-            void load()
-          }}
+          users={users}
+          onSaved={() => void load()}
         />
       )}
-    </Box>
-  )
-}
-
-function TaskTable({
-  tasks,
-  onEdit,
-  onStatusChange,
-}: {
-  tasks: Task[]
-  onEdit: (t: Task) => void
-  onStatusChange: (t: Task, s: TaskStatus) => void
-}) {
-  return (
-    <Table size="small">
-      <TableHead>
-        <TableRow>
-          <TableCell>Title</TableCell>
-          <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-            Priority
-          </TableCell>
-          <TableCell>Status</TableCell>
-          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-            Due
-          </TableCell>
-          <TableCell align="right">Actions</TableCell>
-        </TableRow>
-      </TableHead>
-      <TableBody>
-        {tasks.map((t) => (
-          <TableRow key={t.id}>
-            <TableCell>
-              <Typography sx={{ fontWeight: 600 }}>{t.title}</Typography>
-              {t.description ? (
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ display: 'block' }}
-                >
-                  {t.description}
-                </Typography>
-              ) : null}
-            </TableCell>
-            <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-              {t.priority}
-            </TableCell>
-            <TableCell>
-              <Select
-                size="small"
-                value={t.status}
-                onChange={(e) =>
-                  onStatusChange(t, e.target.value as TaskStatus)
-                }
-              >
-                <MenuItem value="todo">todo</MenuItem>
-                <MenuItem value="in_progress">in progress</MenuItem>
-                <MenuItem value="done">done</MenuItem>
-              </Select>
-            </TableCell>
-            <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-              {t.due_date ?? '—'}
-            </TableCell>
-            <TableCell align="right">
-              <Button size="small" onClick={() => onEdit(t)}>
-                Edit
-              </Button>
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    </>
   )
 }

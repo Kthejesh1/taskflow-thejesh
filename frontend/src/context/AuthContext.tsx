@@ -2,20 +2,19 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react'
-import type { User } from '../types/api'
+import type { UserPublic } from '../mock/types'
 import { clearAuth, loadAuth, saveAuth, type StoredAuth } from '../lib/storage'
+import { revokeSession, syncAuthSession } from '../mock/mockApi'
 
-interface AuthState {
+interface AuthContextValue {
   token: string | null
-  user: User | null
-}
-
-interface AuthContextValue extends AuthState {
-  setSession: (auth: StoredAuth) => void
+  user: UserPublic | null
+  setSession: (s: StoredAuth) => void
   logout: () => void
 }
 
@@ -24,21 +23,29 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const initial = loadAuth()
   const [token, setToken] = useState<string | null>(initial?.token ?? null)
-  const [user, setUser] = useState<User | null>(initial?.user ?? null)
+  const [user, setUser] = useState<UserPublic | null>(initial?.user ?? null)
 
-  const setSession = useCallback((auth: StoredAuth) => {
-    saveAuth(auth)
-    setToken(auth.token)
-    setUser(auth.user)
+  useEffect(() => {
+    const s = loadAuth()
+    if (s?.token && s?.user?.id) {
+      syncAuthSession(s.token, s.user.id)
+    }
+  }, [])
+
+  const setSession = useCallback((s: StoredAuth) => {
+    saveAuth(s)
+    setToken(s.token)
+    setUser(s.user)
   }, [])
 
   const logout = useCallback(() => {
+    if (token) revokeSession(token)
     clearAuth()
     setToken(null)
     setUser(null)
-  }, [])
+  }, [token])
 
-  const value = useMemo<AuthContextValue>(
+  const value = useMemo(
     () => ({
       token,
       user,

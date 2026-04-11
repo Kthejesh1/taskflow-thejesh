@@ -1,28 +1,28 @@
-import type { User } from '../types/api'
+import type { UserPublic } from '../mock/types'
 
-const AUTH_KEY = 'taskflow_auth'
+const KEY = 'taskflow_auth'
 
 export interface StoredAuth {
   token: string
-  user: User
+  user: UserPublic
 }
 
 export function loadAuth(): StoredAuth | null {
   try {
-    const raw = localStorage.getItem(AUTH_KEY)
+    const raw = localStorage.getItem(KEY)
     if (!raw) return null
-    const parsed = JSON.parse(raw) as StoredAuth
-    if (!parsed?.token || !parsed?.user?.id) return null
-    return parsed
+    const data = JSON.parse(raw) as StoredAuth
+    if (!data?.token || !data?.user?.id) return null
+    return data
   } catch {
     return null
   }
 }
 
-export function saveAuth(auth: StoredAuth): void {
-  localStorage.setItem(AUTH_KEY, JSON.stringify(auth))
+export function saveAuth(data: StoredAuth): void {
+  localStorage.setItem(KEY, JSON.stringify(data))
 }
 
 export function clearAuth(): void {
-  localStorage.removeItem(AUTH_KEY)
+  localStorage.removeItem(KEY)
 }
