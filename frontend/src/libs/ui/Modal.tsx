@@ -18,12 +18,15 @@ const Backdrop = styled.div`
   }
 `
 
-const Panel = styled.div`
+type PanelSize = 'default' | 'lg'
+
+const Panel = styled.div<{ $size?: PanelSize }>`
   background: ${({ theme }) => theme.colors.surface};
   border-radius: ${({ theme }) => theme.radii.lg};
   width: 100%;
-  max-width: 480px;
-  max-height: min(90vh, 640px);
+  max-width: ${({ $size }) => ($size === 'lg' ? '640px' : '480px')};
+  max-height: ${({ $size }) =>
+    $size === 'lg' ? 'min(92vh, 820px)' : 'min(90vh, 640px)'};
   overflow: auto;
   box-shadow: ${({ theme }) => theme.shadow.md};
 `
@@ -57,15 +60,19 @@ const Footer = styled.div`
   border-top: 1px solid ${({ theme }) => theme.colors.border};
 `
 
+export type ModalSize = PanelSize
+
 type ModalProps = {
   title: string
   open: boolean
   onClose: () => void
   children: React.ReactNode
   footer?: React.ReactNode
+  /** `lg` widens and raises the panel (e.g. create-project form). */
+  size?: ModalSize
 }
 
-export function Modal({ title, open, onClose, children, footer }: ModalProps) {
+export function Modal({ title, open, onClose, children, footer, size }: ModalProps) {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
@@ -83,6 +90,7 @@ export function Modal({ title, open, onClose, children, footer }: ModalProps) {
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <Panel
+        $size={size}
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"

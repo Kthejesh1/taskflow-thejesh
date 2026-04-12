@@ -1,0 +1,8 @@
+node_modules
+dist
+*.md
+.env
+.env.*
+coverage
+vitest.config.ts
+src/**/*.test.ts

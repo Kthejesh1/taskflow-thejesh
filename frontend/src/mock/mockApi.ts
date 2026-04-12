@@ -8,6 +8,11 @@ import type {
   UserPublic,
 } from './types'
 import * as store from './store'
+import {
+  getProjectDescriptionValidationError,
+  getProjectNameValidationError,
+  PROJECT_NAME_DUPLICATE_MSG,
+} from '../lib/validation'
 
 const NETWORK_DELAY_MS = 200
 
@@ -121,6 +126,20 @@ export async function listProjects(token: string): Promise<{ projects: Project[]
   return { projects: visible }
 }
 
+function projectNameDuplicateForOwner(
+  ownerId: string,
+  nameTrimmed: string,
+  excludeProjectId?: string,
+): boolean {
+  const lower = nameTrimmed.toLowerCase()
+  return store.listProjects().some(
+    (p) =>
+      p.owner_id === ownerId &&
+      p.id !== excludeProjectId &&
+      p.name.toLowerCase() === lower,
+  )
+}
+
 export async function createProject(
   token: string,
   body: { name: string; description?: string },
@@ -128,17 +147,24 @@ export async function createProject(
   await delay()
   const uid = requireAuth(token)
   const fields: Record<string, string> = {}
-  if (!body.name?.trim()) fields.name = 'is required'
+  const nameTrimmed = (body.name ?? '').trim()
+  const nameErr = getProjectNameValidationError(nameTrimmed)
+  if (nameErr) fields.name = nameErr
+  else if (projectNameDuplicateForOwner(uid, nameTrimmed)) {
+    fields.name = PROJECT_NAME_DUPLICATE_MSG
+  }
+  const descErr = getProjectDescriptionValidationError(body.description ?? '')
+  if (descErr) fields.description = descErr
   if (Object.keys(fields).length) {
     throw new MockApiError('validation failed', 400, fields)
   }
   const p: Project = {
     id: newId(),
-    name: body.name.trim(),
+    name: nameTrimmed,
     description:
       body.description == null || body.description === ''
         ? null
-        : String(body.description),
+        : String(body.description).trim() || null,
     owner_id: uid,
     created_at: new Date().toISOString(),
   }
@@ -173,14 +199,33 @@ export async function updateProject(
   const p = store.getProject(projectId)
   if (!p) throw new MockApiError('not found', 404)
   if (p.owner_id !== uid) throw new MockApiError('forbidden', 403)
+
+  const fields: Record<string, string> = {}
+  let nameTrimmed: string | undefined
+  if (body.name !== undefined) {
+    nameTrimmed = body.name.trim()
+    const nameErr = getProjectNameValidationError(nameTrimmed)
+    if (nameErr) fields.name = nameErr
+    else if (projectNameDuplicateForOwner(uid, nameTrimmed, projectId)) {
+      fields.name = PROJECT_NAME_DUPLICATE_MSG
+    }
+  }
+  if (body.description !== undefined && body.description !== null) {
+    const descErr = getProjectDescriptionValidationError(String(body.description))
+    if (descErr) fields.description = descErr
+  }
+  if (Object.keys(fields).length) {
+    throw new MockApiError('validation failed', 400, fields)
+  }
+
   const next = store.updateProject(projectId, {
-    ...(body.name !== undefined ? { name: body.name.trim() } : {}),
+    ...(nameTrimmed !== undefined ? { name: nameTrimmed } : {}),
     ...(body.description !== undefined
       ? {
           description:
             body.description === '' || body.description == null
               ? null
-              : String(body.description),
+              : String(body.description).trim() || null,
         }
       : {}),
   })

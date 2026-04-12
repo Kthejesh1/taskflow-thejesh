@@ -1,0 +1,82 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import request from 'supertest'
+import type { Application } from 'express'
+
+const hasDb = Boolean(process.env.DATABASE_URL)
+
+describe.skipIf(!hasDb)('HTTP API (integration)', () => {
+  let app: Application
+  let token: string
+  const seedProjectId = 'b0000000-0000-4000-8000-000000000001'
+  const seedTaskTodo = 'c0000000-0000-4000-8000-000000000001'
+
+  beforeAll(async () => {
+    const { createApp } = await import('../../src/app.js')
+    const pino = (await import('pino')).default
+    app = createApp(pino({ level: 'silent' }))
+    const { runMigrationsUp } = await import('../../src/db/runMigrations.js')
+    await runMigrationsUp()
+    const login = await request(app).post('/auth/login').send({
+      email: 'test@example.com',
+      password: 'password123',
+    })
+    expect(login.status).toBe(200)
+    token = login.body.token as string
+  })
+
+  afterAll(async () => {
+    const { closePool } = await import('../../src/db/pool.js')
+    await closePool()
+  })
+
+  it('POST /auth/login rejects wrong password', async () => {
+    const res = await request(app).post('/auth/login').send({
+      email: 'test@example.com',
+      password: 'wrong',
+    })
+    expect(res.status).toBe(401)
+    expect(res.body.error).toBe('unauthorized')
+  })
+
+  it('GET /projects without token returns 401', async () => {
+    const res = await request(app).get('/projects')
+    expect(res.status).toBe(401)
+  })
+
+  it('GET /projects returns seeded project for test user', async () => {
+    const res = await request(app)
+      .get('/projects')
+      .set('Authorization', `Bearer ${token}`)
+    expect(res.status).toBe(200)
+    expect(Array.isArray(res.body.projects)).toBe(true)
+    const ids = res.body.projects.map((p: { id: string }) => p.id)
+    expect(ids).toContain(seedProjectId)
+  })
+
+  it('GET /projects/:id/tasks filters by status', async () => {
+    const res = await request(app)
+      .get(`/projects/${seedProjectId}/tasks`)
+      .query({ status: 'todo' })
+      .set('Authorization', `Bearer ${token}`)
+    expect(res.status).toBe(200)
+    const ids = res.body.tasks.map((t: { id: string }) => t.id)
+    expect(ids).toContain(seedTaskTodo)
+    expect(res.body.tasks.every((t: { status: string }) => t.status === 'todo')).toBe(
+      true,
+    )
+  })
+
+  it('PATCH /tasks/:id updates status', async () => {
+    const { pool } = await import('../../src/db/pool.js')
+    const res = await request(app)
+      .patch(`/tasks/${seedTaskTodo}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'in_progress' })
+    expect(res.status).toBe(200)
+    expect(res.body.status).toBe('in_progress')
+    await pool.query(
+      `UPDATE tasks SET status = 'todo', updated_at = now() WHERE id = $1`,
+      [seedTaskTodo],
+    )
+  })
+})

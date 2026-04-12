@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import styled from 'styled-components'
 import { Button } from '../libs/ui/Button'
@@ -77,6 +77,11 @@ export function ProjectsPage() {
     void load()
   }, [load])
 
+  const existingNamesLowercase = useMemo(
+    () => new Set(projects.map((p) => p.name.toLowerCase())),
+    [projects],
+  )
+
   if (loading) {
     return <Spinner />
   }
@@ -130,6 +135,7 @@ export function ProjectsPage() {
           open={createOpen}
           onClose={() => setCreateOpen(false)}
           token={token}
+          existingNamesLowercase={existingNamesLowercase}
           onCreated={() => void load()}
         />
       )}

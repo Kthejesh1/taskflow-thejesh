@@ -1,72 +1,151 @@
-# TaskFlow (frontend-first)
+# TaskFlow
 
-Minimal task management UI with a mock REST API. This repo uses **Create React App** (TypeScript) for the frontend, **Material UI** for complex components, **styled-components** for layout (via `@mui/styled-engine-sc` and CRACO), and a small **Express** mock server matching Appendix A of the take-home spec.
+## 1. Overview
 
-## Overview
+TaskFlow is a small task-management product: users register, log in with JWT, create **projects**, add **tasks** (status, priority, assignee, due date), and see work grouped and filtered in the UI.
 
-- **Frontend** ([`frontend/`](frontend/)): React 19, TypeScript, React Router v6, MUI, styled-components, `fetch` API client.
-- **Mock API** ([`mock-api/`](mock-api/)): Express on port 4000, in-memory data, JWT-shaped opaque tokens.
-- **Bundler**: Create React App with [`@craco/craco`](https://craco.js.org/) so webpack resolves `@mui/styled-engine` to `@mui/styled-engine-sc`.
+**Tech stack**
 
-## Architecture decisions
+- **Backend:** Node.js 20, Express, PostgreSQL 16, `pg`, bcrypt (cost ≥ 12), JWT (24h), request validation aligned with the frontend rules and mapped to the assignment’s `{ error, fields }` shape, **pino** + **pino-http** for structured logs.
+- **Frontend:** React (Create React App) + TypeScript, styled-components, React Router. The UI currently talks to an **in-memory mock API** in `frontend/src/mock/`; swapping to the real API is a small follow-up (same routes and JSON shapes as this backend).
+- **Infra:** Root `docker-compose.yml` starts Postgres, the API (migrations run on container start), and a static **nginx** build of the React app.
 
-- **CRA over Vite**: Chosen to match your requirement for Create React App; CRACO adds the single webpack alias MUI needs for the styled-components engine (no eject).
-- **React Router v6**: Pinned to v6 for compatibility with CRA’s Jest resolver (v7 is ESM-first and breaks the default test setup without extra config).
-- **Mock API in Node**: Fast to iterate before the Go backend exists; passwords are plaintext in memory (mock only — not for production).
+The take-home brief preferred **Go** for the API; this submission uses **Node/Express** instead, as allowed, with that choice documented here.
 
-## Running locally
+## 2. Architecture decisions
 
-Prerequisites: Node.js 18+ and npm.
+- **Monorepo** with `backend/` and `frontend/` so one clone and one `docker compose up` match the rubric.
+- **SQL migrations** are plain `.up.sql` / `.down.sql` files applied by a tiny runner (`src/db/runMigrations.ts`) on API startup (Docker entrypoint runs `migrate` then `node`). No ORM auto-migrate.
+- **JWT in `Authorization: Bearer`** with claims `user_id`, `email`, and `sub` (same as `user_id`). Stateless auth; no refresh tokens (out of scope).
+- **Project visibility** matches the mock: list projects you **own** or where you are **assignee** on at least one task. **GET /projects/:id** returns **403** if the project exists but you have no access (same as the frontend mock).
+- **`tasks.created_by`** is stored and returned in JSON so **DELETE /tasks/:id** can allow **project owner or creator**, per rubric (extra field allowed on the spec).
+- **Graceful shutdown:** **SIGTERM** / **SIGINT** close the HTTP server and the `pg` pool before exit (see `src/index.ts`).
+- **Docker API image:** multi-stage build (compile TypeScript → slim runtime with production `npm ci`).
+
+**Intentionally omitted:** refresh tokens, pagination, `/projects/:id/stats`, WebSockets, and wiring the React app to the live API (documented under “More time”).
+
+## 3. Running locally
+
+Prerequisites: **Docker** and **Docker Compose** only.
 
 ```bash
-git clone https://github.com/your-name/taskflow-thejesh.git
+git clone <your-repo-url> taskflow-thejesh
 cd taskflow-thejesh
-cd mock-api && npm install && npm start
+cp .env.example .env
+# Edit .env — set JWT_SECRET to a long random value
+docker compose up --build
 ```
 
-In a second terminal:
+- **Frontend (static build):** http://localhost:3000  
+- **API:** http://localhost:4000  
+
+The UI still uses the **mock** client until you point it at the API (see section 7).
+
+**Local API without Docker (optional)**
+
+The backend loads **`.env`** from `backend/` first, then the **repo root** `.env`, so you can keep one file at the root or copy [`backend/.env.example`](backend/.env.example) to `backend/.env`.
 
 ```bash
-cd frontend
-cp .env.example .env
+cd backend
+cp .env.example .env   # or cp ../.env.example ../.env at repo root
+# Edit .env: set DATABASE_URL (Postgres must be running) and JWT_SECRET
 npm install
-npm start
+npm run migrate:up
+npm run dev          # hot reload
+# or: npm run build && npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The dev server proxies nothing; the app calls `REACT_APP_API_BASE_URL` (default `http://localhost:4000`).
+## 4. Running migrations
 
-## Running migrations
+- **In Docker:** migrations run automatically before the server starts (`backend/docker-entrypoint.sh`).
+- **Manually (from `backend/` with `DATABASE_URL` set):**
 
-None for this phase (in-memory mock API). When the Go service and PostgreSQL are added, migrations will live under `backend/migrations` and run per README there.
-
-## Test credentials (mock seed)
-
-```
-Email:    test@example.com
-Password: password123
+```bash
+npm run migrate:up    # apply pending .up.sql files
+npm run migrate:down  # revert the last applied migration pair
 ```
 
-## API reference
+## 5. Test credentials
 
-The mock implements the assignment’s Appendix A shapes (JSON, `400` / `401` / `403` / `404`). Base URL: `http://localhost:4000`.
+After migrations + seed (`002_seed`):
+
+| Field    | Value           |
+| -------- | --------------- |
+| Email    | `test@example.com` |
+| Password | `password123`   |
+
+Seed also creates one project and three tasks (`todo`, `in_progress`, `done`).
+
+## 6. API reference
+
+Base URL: `http://localhost:4000` (when using Compose).  
+`Content-Type: application/json` on all JSON bodies.
+
+### Auth
+
+**POST /auth/register** — 201
+
+```json
+{ "name": "Jane Doe", "email": "jane@example.com", "password": "secret123" }
+```
+
+Response:
+
+```json
+{
+  "token": "<jwt>",
+  "user": { "id": "uuid", "name": "Jane Doe", "email": "jane@example.com" }
+}
+```
+
+**POST /auth/login** — 200, same response shape. Invalid credentials → **401** `{ "error": "unauthorized" }`.
+
+### Projects (Bearer required)
 
 | Method | Path | Notes |
 |--------|------|--------|
-| POST | `/auth/register` | Body: `name`, `email`, `password` → `{ token, user }` |
-| POST | `/auth/login` | Body: `email`, `password` |
-| GET | `/projects` | Bearer required |
-| POST | `/projects` | Create (owner = current user) |
-| GET | `/projects/:id` | Project + `tasks[]` |
-| PATCH | `/projects/:id` | Owner only |
-| DELETE | `/projects/:id` | Owner only, `204` |
-| GET | `/projects/:id/tasks` | Query: `?status=&assignee=` |
-| POST | `/projects/:id/tasks` | Create task |
-| PATCH | `/tasks/:id` | Partial update |
-| DELETE | `/tasks/:id` | Owner or creator, `204` |
+| GET | `/projects` | Projects you own or are assignee on |
+| POST | `/projects` | Body: `{ "name", "description?" }` — 201 |
+| GET | `/projects/:id` | Project + `tasks[]` (includes `created_by`) |
+| PATCH | `/projects/:id` | Owner only; `{ "name?", "description?" }` |
+| DELETE | `/projects/:id` | Owner only — **204** |
 
-## What we’d do with more time
+### Tasks (Bearer required)
 
-- Replace the mock with the Go API, shared OpenAPI or contract tests, and environment-based base URL only.
-- Refresh tokens, stricter validation, and real bcrypt/JWT from configuration.
-- Docker Compose for Postgres + API + static frontend build.
-- More integration tests and accessibility passes on key flows.
+| Method | Path | Notes |
+|--------|------|--------|
+| GET | `/projects/:id/tasks` | Query: `?status=todo&assignee=<uuid>` |
+| POST | `/projects/:id/tasks` | Body: `title`, optional `description`, `status`, `priority`, `assignee_id`, `due_date` — **201** |
+| PATCH | `/tasks/:id` | Partial update — **200** |
+| DELETE | `/tasks/:id` | **204**; allowed if project **owner** or task **creator** |
+
+### Errors
+
+- **400** `{ "error": "validation failed", "fields": { "email": "is required" } }`
+- **401** `{ "error": "unauthorized" }`
+- **403** `{ "error": "forbidden" }`
+- **404** `{ "error": "not found" }`
+
+## 7. What you’d do with more time
+
+- **Wire the React app** to this API via `REACT_APP_API_URL` and a thin fetch client (replace `mockApi` imports).
+- **Refresh tokens**, rate limiting, and stricter CORS for production.
+- **Pagination** on `GET /projects` and task lists; **GET /projects/:id/stats** from the bonus brief.
+- **More integration tests** (CI job with Postgres service container); **Bruno/Postman** collection checked into `docs/`.
+- **Helmet**, request ID propagation, and migration tool (e.g. node-pg-migrate) with richer metadata instead of the minimal runner.
+
+---
+
+### Tests
+
+```bash
+cd backend
+npm install
+# Integration tests (need Postgres + DATABASE_URL):
+export DATABASE_URL=postgres://taskflow:taskflow@127.0.0.1:5432/taskflow
+export JWT_SECRET=integration-test-jwt-secret-minimum-length-32-chars
+npm run migrate:up
+npm test
+```
+
+Without `DATABASE_URL`, only fast **unit** validation tests run; integration tests are skipped.
