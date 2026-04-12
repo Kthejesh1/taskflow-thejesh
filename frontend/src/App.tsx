@@ -2,10 +2,10 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { AppShell } from './components/AppShell'
-import { LoginPage } from './pages/LoginPage'
-import { RegisterPage } from './pages/RegisterPage'
-import { ProjectsPage } from './pages/ProjectsPage'
-import { ProjectDetailPage } from './pages/ProjectDetailPage'
+import { LoginPage } from './pages/auth/LoginPage'
+import { RegisterPage } from './pages/auth/RegisterPage'
+import { ProjectsPage } from './pages/projects-list/ProjectsPage'
+import { ProjectDetailPage } from './pages/project-detail/ProjectDetailPage'
 
 /** Top-level routes: public auth pages, then shell-wrapped app behind `ProtectedRoute`. */
 function App() {

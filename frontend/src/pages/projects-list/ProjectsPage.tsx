@@ -1,157 +1,51 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import styled from 'styled-components'
-import { Button } from '../libs/ui/Button'
-import { Card, CardBody, CardTitle } from '../libs/ui/Card'
-import { Alert } from '../libs/ui/Alert'
-import { ProjectCardSkeleton } from '../components/ProjectCardSkeleton'
-import { PageTitle } from '../libs/layout/PageTitle'
-import { Row } from '../libs/layout/Stack'
-import { useAuth } from '../context/AuthContext'
+import { useSearchParams } from 'react-router-dom'
+import { Button } from '../../libs/ui/Button'
+import { CardBody, CardTitle } from '../../libs/ui/Card'
+import { Alert } from '../../libs/ui/Alert'
+import { ProjectCardSkeleton } from '../../components/ProjectCardSkeleton'
+import { PageTitle } from '../../libs/layout/PageTitle'
+import { Row } from '../../libs/layout/Stack'
+import { useAuth } from '../../context/AuthContext'
 import {
   ApiError,
   deleteProjectApi,
   listProjectsApi,
-} from '../api/apiService'
-import type { Project } from '../mock/types'
-import { ProjectCardMenu } from '../components/ProjectCardMenu'
-import { ProjectCreateModal } from '../components/ProjectCreateModal'
-import { ProjectDeleteModal } from '../components/ProjectDeleteModal'
-import { PaginationBar } from '../libs/ui/PaginationBar'
+} from '../../api/apiService'
+import type { Project } from '../../mock/types'
+import { ProjectCardMenu } from '../../components/ProjectCardMenu'
+import { ProjectCreateModal } from '../../components/ProjectCreateModal'
+import { ProjectDeleteModal } from '../../components/ProjectDeleteModal'
+import { PaginationBar } from '../../libs/ui/PaginationBar'
 import {
   formatProjectCreatedAt,
   projectCreatedByLabel,
-} from '../lib/formatProjectMeta'
+} from '../../lib/formatProjectMeta'
 import {
   parsePageFromQuery,
   parseRowsPerPageFromQuery,
   pruneProjectsListQueryParams,
-} from '../lib/urlQueryParsers'
-
-const Grid = styled.div`
-  display: grid;
-  gap: ${({ theme }) => theme.space.md};
-  grid-template-columns: 1fr;
-
-  @media (min-width: ${({ theme }) => theme.breakpoints.md}) {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  @media (min-width: ${({ theme }) => theme.breakpoints.lg}) {
-    grid-template-columns: repeat(3, 1fr);
-  }
-`
-
-const ProjectCard = styled(Card)`
-  height: ${({ theme }) => theme.layout.projectCardMinHeight};
-  display: flex;
-  flex-direction: column;
-  overflow: visible;
-  position: relative;
-  transition: box-shadow 0.15s ease;
-
-  &:hover {
-    box-shadow: ${({ theme }) => theme.shadow.md};
-  }
-`
-
-const ProjectCardLink = styled(Link)`
-  text-decoration: none;
-  color: inherit;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-`
-
-const CardInner = styled(CardBody)`
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: ${({ theme }) => theme.space.md};
-
-  @media (min-width: ${({ theme }) => theme.breakpoints.md}) {
-    padding: ${({ theme }) => theme.space.lg};
-  }
-`
-
-const TitleRow = styled.div<{ $padForMenu?: boolean }>`
-  padding-right: ${({ $padForMenu, theme }) => ($padForMenu ? '2.75rem' : '0')};
-`
-
-const ProjectTitle = styled(CardTitle)`
-  flex-shrink: 0;
-  margin-bottom: ${({ theme }) => theme.space.xs};
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  word-break: break-word;
-`
-
-const Desc = styled.p`
-  flex: 1;
-  min-height: 0;
-  margin: ${({ theme }) => `${theme.space.xs} 0 0`};
-  font-size: 0.875rem;
-  color: ${({ theme }) => theme.colors.textMuted};
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  overflow: hidden;
-  word-break: break-word;
-`
-
-const DescSpacer = styled.div`
-  flex: 1;
-  min-height: 0;
-`
-
-const MetaRow = styled.div`
-  flex-shrink: 0;
-  margin-top: ${({ theme }) => theme.space.sm};
-  padding-top: ${({ theme }) => theme.space.sm};
-  border-top: ${({ theme }) => theme.borders.hairline} solid
-    ${({ theme }) => theme.colors.border};
-  font-size: 0.75rem;
-  line-height: 1.45;
-  color: ${({ theme }) => theme.colors.textMuted};
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.space['2xs']};
-`
-
-const EmptyCard = styled(Card)`
-  grid-column: 1 / -1;
-`
-
-const EmptyDesc = styled.p`
-  margin: 0;
-  font-size: 0.875rem;
-  color: ${({ theme }) => theme.colors.textMuted};
-  line-height: 1.45;
-`
-
-const PaginationToolbar = styled.div`
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  margin-bottom: ${({ theme }) => theme.space.md};
-  padding: ${({ theme }) => `${theme.space.xs} ${theme.space.md}`};
-  background: ${({ theme }) => theme.colors.surface};
-  border: ${({ theme }) => theme.borders.hairline} solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radii.md};
-  box-shadow: ${({ theme }) => theme.shadow.sm};
-`
-
-const SKELETON_CARD_COUNT = 6
-const ROWS_PER_PAGE_OPTIONS = [10, 20, 30] as const
-const DEFAULT_ROWS_PER_PAGE = ROWS_PER_PAGE_OPTIONS[0]
+} from '../../lib/urlQueryParsers'
+import {
+  DEFAULT_ROWS_PER_PAGE,
+  ROWS_PER_PAGE_OPTIONS,
+  SKELETON_CARD_COUNT,
+} from './projectsPageConstants'
+import {
+  CardInner,
+  Desc,
+  DescSpacer,
+  EmptyCard,
+  EmptyDesc,
+  Grid,
+  MetaLabel,
+  MetaRow,
+  PaginationToolbar,
+  ProjectCard,
+  ProjectCardLink,
+  ProjectTitle,
+  TitleRow,
+} from './projectsPageStyles'
 
 /** Lists projects the user can access; create modal bumps `reloadNonce` to refetch after add. */
 export function ProjectsPage() {
@@ -349,7 +243,12 @@ export function ProjectsPage() {
                       <DescSpacer aria-hidden />
                     )}
                     <MetaRow>
-                      <span>{formatProjectCreatedAt(p.created_at)}</span>
+                      <span>
+                        <MetaLabel>Created at </MetaLabel>
+                        <time dateTime={p.created_at}>
+                          {formatProjectCreatedAt(p.created_at)}
+                        </time>
+                      </span>
                       <span>
                         {projectCreatedByLabel(
                           p.owner_id,

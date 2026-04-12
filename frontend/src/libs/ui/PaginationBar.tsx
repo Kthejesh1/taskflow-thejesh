@@ -21,7 +21,10 @@ const Nav = styled.nav<{ $inline?: boolean }>`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: ${({ theme, $inline }) => ($inline ? theme.space.xs : theme.space.md)};
+  gap: ${({ theme, $inline }) =>
+    $inline
+      ? `calc(${theme.space.xs} + 0.5rem)`
+      : `calc(${theme.space.md} + 0.5rem)`};
 
   ${({ $inline, theme }) =>
     $inline
@@ -34,7 +37,7 @@ const Nav = styled.nav<{ $inline?: boolean }>`
       width: 100%;
       margin-left: 0;
       flex-wrap: nowrap;
-      gap: ${theme.space.xs};
+      gap: calc(${theme.space.xs} + 0.5rem);
     }
 
     @media (min-width: calc(${theme.breakpoints.md} + ${theme.borders.hairline})) {
@@ -50,7 +53,7 @@ const Nav = styled.nav<{ $inline?: boolean }>`
     @media (max-width: ${theme.breakpoints.md}) {
       flex-wrap: nowrap;
       justify-content: flex-start;
-      gap: ${theme.space.xs};
+      gap: calc(${theme.space.xs} + 0.5rem);
     }
   `}
 `
@@ -66,7 +69,7 @@ const PageLabel = styled.span`
 const BtnGroup = styled.div`
   display: flex;
   align-items: center;
-  gap: ${({ theme }) => theme.space.xs};
+  gap: ${({ theme }) => `calc(${theme.space.xs} + 0.5rem)`};
   flex-shrink: 0;
 
   @media (max-width: ${({ theme }) => theme.breakpoints.md}) {
@@ -159,7 +162,7 @@ const Svg = styled.svg`
 const PageSizeWrap = styled.div`
   display: flex;
   align-items: center;
-  gap: ${({ theme }) => theme.space.xs};
+  gap: ${({ theme }) => `calc(${theme.space.xs} + 0.5rem)`};
   min-width: 0;
 
   @media (max-width: ${({ theme }) => theme.breakpoints.md}) {

@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import styled from 'styled-components'
-import { Button } from '../libs/ui/Button'
-import { Input, Label } from '../libs/ui/Input'
-import { Alert } from '../libs/ui/Alert'
+import { Button } from '../../libs/ui/Button'
+import { Input, Label } from '../../libs/ui/Input'
+import { Alert } from '../../libs/ui/Alert'
 import {
   AuthFieldBlock,
   AuthFieldError,
@@ -11,12 +11,12 @@ import {
   AuthPageWrap,
   AuthTopBannerSlot,
 } from './authFormLayout'
-import { ThemeToggleButton } from '../libs/ui/ThemeToggleButton'
-import { Stack } from '../libs/layout/Stack'
-import { PageTitle, Subtitle } from '../libs/layout/PageTitle'
-import { validateRegister } from '../lib/validation'
-import { useAuth } from '../context/AuthContext'
-import { ApiError, registerApi } from '../api/apiService'
+import { ThemeToggleButton } from '../../libs/ui/ThemeToggleButton'
+import { Stack } from '../../libs/layout/Stack'
+import { PageTitle, Subtitle } from '../../libs/layout/PageTitle'
+import { validateRegister } from '../../lib/validation'
+import { useAuth } from '../../context/AuthContext'
+import { ApiError, registerApi } from '../../api/apiService'
 
 const AuthCard = styled.div`
   width: 100%;

@@ -1,5 +1,5 @@
 import styled from 'styled-components'
-import { Link } from 'react-router-dom'
+import { Link, useMatch } from 'react-router-dom'
 import { ThemeToggleButton } from './ThemeToggleButton'
 
 const Bar = styled.header`
@@ -13,8 +13,10 @@ const Bar = styled.header`
 `
 
 const Inner = styled.div`
-  max-width: ${({ theme }) => theme.layout.contentMax};
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  box-sizing: border-box;
   padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
   display: flex;
   flex-wrap: wrap;
@@ -22,8 +24,18 @@ const Inner = styled.div`
   gap: ${({ theme }) => theme.space.md};
 
   @media (min-width: ${({ theme }) => theme.breakpoints.md}) {
-    padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
+    padding: ${({ theme }) => `${theme.space.md} ${theme.space.xl}`};
   }
+`
+
+const BrandBlock = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: center;
+  gap: ${({ theme }) => theme.space['2xs']};
+  margin-right: auto;
+  min-width: 0;
 `
 
 const Brand = styled(Link)`
@@ -31,10 +43,24 @@ const Brand = styled(Link)`
   font-size: 1.125rem;
   color: ${({ theme }) => theme.colors.text};
   text-decoration: none;
-  margin-right: auto;
 
   &:hover {
-    color: ${({ theme }) => theme.colors.primary};
+    color: ${({ theme }) => theme.colors.text};
+    text-decoration: none;
+  }
+`
+
+/** Mirrors LogoutBtn: secondary line under the primary label. */
+const BackToProjectsLink = styled(Link)`
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: ${({ theme }) => theme.colors.primary};
+  text-decoration: none;
+  align-self: flex-start;
+
+  &:hover {
+    text-decoration: underline;
   }
 `
 
@@ -85,10 +111,16 @@ type NavbarProps = {
 }
 
 export function Navbar({ userName, onLogout }: NavbarProps) {
+  const projectDetail = useMatch('/projects/:projectId')
   return (
     <Bar>
       <Inner>
-        <Brand to="/projects">TaskFlow</Brand>
+        <BrandBlock>
+          <Brand to="/projects">TaskFlow</Brand>
+          {projectDetail ? (
+            <BackToProjectsLink to="/projects">← Projects</BackToProjectsLink>
+          ) : null}
+        </BrandBlock>
         <UserBlock>
           <UserMeta title={userName}>{userName}</UserMeta>
           <LogoutBtn type="button" onClick={onLogout}>

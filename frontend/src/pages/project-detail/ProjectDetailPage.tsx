@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import styled from 'styled-components'
-import { Button } from '../libs/ui/Button'
-import { Select } from '../libs/ui/Select'
-import { Label } from '../libs/ui/Input'
-import { Card, CardBody } from '../libs/ui/Card'
-import { Alert } from '../libs/ui/Alert'
-import { SkeletonBar } from '../libs/ui/Skeleton'
-import { TaskTableSkeletonRows } from '../components/TaskTableSkeletonRows'
-import { PageTitle, Subtitle } from '../libs/layout/PageTitle'
-import { Row } from '../libs/layout/Stack'
-import { useAuth } from '../context/AuthContext'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Button } from '../../libs/ui/Button'
+import { Select } from '../../libs/ui/Select'
+import { Label } from '../../libs/ui/Input'
+import { Card, CardBody } from '../../libs/ui/Card'
+import { Alert } from '../../libs/ui/Alert'
+import { SkeletonBar } from '../../libs/ui/Skeleton'
+import { TaskTableSkeletonRows } from '../../components/TaskTableSkeletonRows'
+import { PageTitle, Subtitle } from '../../libs/layout/PageTitle'
+import { Row } from '../../libs/layout/Stack'
+import { useAuth } from '../../context/AuthContext'
 import {
   ApiError,
   deleteTaskApi,
@@ -18,534 +17,80 @@ import {
   listProjectTasksApi,
   listUsersApi,
   updateTaskApi,
-} from '../api/apiService'
-import type { Project, Task, TaskStatus } from '../mock/types'
-import type { UserPublic } from '../mock/types'
-import { TaskDeleteModal } from '../components/TaskDeleteModal'
-import { TaskFormModal } from '../components/TaskFormModal'
-import { PaginationBar } from '../libs/ui/PaginationBar'
+} from '../../api/apiService'
+import type { Project, Task, TaskStatus } from '../../mock/types'
+import type { UserPublic } from '../../mock/types'
+import { TaskDeleteModal } from '../../components/TaskDeleteModal'
+import { TaskFormModal } from '../../components/TaskFormModal'
+import { PaginationBar } from '../../libs/ui/PaginationBar'
 import {
   parseAssigneeFromQuery,
   parsePageFromQuery,
   parseRowsPerPageFromQuery,
   parseTaskStatusFilterFromQuery,
-  parseTaskTabFromQuery,
   pruneTaskListQueryParams,
-} from '../lib/urlQueryParsers'
-import { mediaQuery } from '../libs/theme'
-
-const ALL = ''
-const TASK_ROWS_PER_PAGE_OPTIONS = [10, 20, 30] as const
-
-/** Matches API: project owner or task creator may DELETE /tasks/:id. */
-function userCanDeleteTask(
-  project: Project | null,
-  task: Task,
-  userId: string | undefined,
-): boolean {
-  if (!userId || !project) return false
-  return project.owner_id === userId || task.created_by === userId
-}
-const DEFAULT_TASK_ROWS_PER_PAGE = TASK_ROWS_PER_PAGE_OPTIONS[0]
-
-/** Native DnD payload (HTML5); keep in sync with drag handlers below. */
-const DND_TASK_ID_TYPE = 'text/plain'
-
-const TabRow = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: ${({ theme }) => theme.space.xs};
-  margin-bottom: ${({ theme }) => theme.space.md};
-  border-bottom: ${({ theme }) => theme.borders.hairline} solid
-    ${({ theme }) => theme.colors.border};
-  padding-bottom: ${({ theme }) => theme.space.sm};
-`
-
-/** Status count tabs (todo / in progress / done) are desktop-only; mobile uses the filters panel. */
-const DesktopOnlyTabRow = styled(TabRow)`
-  @media (max-width: ${({ theme }) => theme.breakpoints.md}) {
-    display: none;
-  }
-`
-
-const TabBtn = styled.button<{ $active?: boolean }>`
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
-  border: none;
-  background: ${({ theme, $active }) =>
-    $active ? theme.colors.bg : 'transparent'};
-  color: ${({ theme, $active }) =>
-    $active ? theme.colors.text : theme.colors.textMuted};
-  font-weight: ${({ $active }) => ($active ? 600 : 500)};
-  font-size: 0.875rem;
-  border-radius: ${({ theme }) => theme.radii.sm};
-  cursor: pointer;
-
-  &:hover {
-    background: ${({ theme }) => theme.colors.bg};
-    color: ${({ theme }) => theme.colors.text};
-  }
-`
-
-const DragDropHint = styled.p`
-  margin: 0 0 ${({ theme }) => theme.space.sm};
-  font-size: 0.8125rem;
-  color: ${({ theme }) => theme.colors.textMuted};
-  line-height: 1.4;
-`
-
-const DragDropSection = styled.div`
-  padding: ${({ theme }) => `${theme.space.md} ${theme.space.md}`};
-  padding-bottom: ${({ theme }) => theme.space.sm};
-  border-bottom: ${({ theme }) => theme.borders.hairline} solid
-    ${({ theme }) => theme.colors.border};
-`
-
-const StatusDropZones = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: ${({ theme }) => theme.space.sm};
-`
-
-const StatusDropZone = styled.div<{ $active?: boolean }>`
-  flex: 1 1 5.5rem;
-  min-height: 2.5rem;
-  padding: ${({ theme }) => theme.space.sm};
-  border: ${({ theme }) => theme.borders.hairline} dashed
-    ${({ theme, $active }) => ($active ? theme.colors.primary : theme.colors.border)};
-  border-radius: ${({ theme }) => theme.radii.sm};
-  background: ${({ theme, $active }) => ($active ? theme.colors.bg : theme.colors.surface)};
-  color: ${({ theme, $active }) => ($active ? theme.colors.primary : theme.colors.textMuted)};
-  font-size: 0.8125rem;
-  font-weight: 600;
-  text-align: center;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    background 0.12s ease,
-    border-color 0.12s ease,
-    color 0.12s ease;
-`
-
-const DraggableTaskRow = styled.tr<{
-  $isDragging?: boolean
-  $reorderLine?: 'before' | 'after' | null
-}>`
-  cursor: grab;
-
-  &:active {
-    cursor: grabbing;
-  }
-
-  ${({ $isDragging }) =>
-    $isDragging &&
-    `
-    opacity: 0.55;
-  `}
-
-  ${({ $reorderLine, theme }) =>
-    $reorderLine === 'before'
-      ? `box-shadow: inset 0 3px 0 0 ${theme.colors.primary};`
-      : $reorderLine === 'after'
-        ? `box-shadow: inset 0 -3px 0 0 ${theme.colors.primary};`
-        : ''}
-`
-
-const TableWrap = styled.div`
-  overflow-x: auto;
-  margin-top: ${({ theme }) => theme.space.md};
-  border: ${({ theme }) => theme.borders.hairline} solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radii.md};
-  background: ${({ theme }) => theme.colors.surface};
-
-  .hide-sm {
-    @media (max-width: ${({ theme }) => theme.breakpoints.belowMd}) {
-      display: none;
-    }
-  }
-`
-
-const Table = styled.table`
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.875rem;
-`
-
-const Th = styled.th`
-  text-align: left;
-  padding: ${({ theme }) => theme.space.sm} ${({ theme }) => theme.space.md};
-  border-bottom: ${({ theme }) => theme.borders.hairline} solid
-    ${({ theme }) => theme.colors.border};
-  color: ${({ theme }) => theme.colors.textMuted};
-  font-weight: 600;
-  white-space: nowrap;
-`
-
-const Td = styled.td`
-  padding: ${({ theme }) => theme.space.sm} ${({ theme }) => theme.space.md};
-  border-bottom: ${({ theme }) => theme.borders.hairline} solid
-    ${({ theme }) => theme.colors.border};
-  vertical-align: middle;
-`
-
-const ActionsTh = styled(Th)`
-  text-align: right;
-`
-
-const ActionsTd = styled(Td)`
-  text-align: right;
-  white-space: nowrap;
-`
-
-const TaskActions = styled.div`
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: ${({ theme }) => theme.space.xs};
-  flex-wrap: wrap;
-`
-
-const DeleteTaskBtn = styled(Button).attrs(() => ({
-  $variant: 'ghost' as const,
-  type: 'button' as const,
-}))`
-  color: ${({ theme }) => theme.colors.danger};
-
-  &:hover:not(:disabled) {
-    color: ${({ theme }) => theme.colors.danger};
-    background: ${({ theme }) => theme.colors.bg};
-  }
-`
-
-const TitleCell = styled.div`
-  font-weight: 600;
-`
-
-const Muted = styled.div`
-  font-size: 0.8125rem;
-  color: ${({ theme }) => theme.colors.textMuted};
-  margin-top: ${({ theme }) => theme.space['2xs']};
-`
-
-const FilterBar = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  width: 100%;
-  gap: ${({ theme }) => theme.space.md};
-  align-items: flex-end;
-  margin-bottom: ${({ theme }) => theme.space.md};
-`
-
-const DesktopFilterBar = styled(FilterBar)`
-  @media (max-width: ${({ theme }) => theme.breakpoints.md}) {
-    display: none;
-  }
-`
-
-/** Mobile-only row: pagination only (filters open from header next to Add task). */
-const MobilePaginationToolbar = styled.div`
-  display: none;
-
-  @media (max-width: ${({ theme }) => theme.breakpoints.md}) {
-    display: flex;
-    align-items: flex-end;
-    width: 100%;
-    margin-bottom: ${({ theme }) => theme.space.md};
-    min-width: 0;
-  }
-`
-
-const ProjectHeaderActions = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.space.sm};
-  flex-shrink: 0;
-`
-
-const MobileOnlyHeaderFilter = styled.div`
-  display: none;
-
-  @media (max-width: ${({ theme }) => theme.breakpoints.md}) {
-    display: flex;
-    align-items: center;
-  }
-`
-
-/** Same metrics as primary `Button` (e.g. Add task) so heights match. */
-const MobileFiltersOpenBtn = styled(Button)`
-  min-width: 3rem;
-  padding: ${({ theme }) => `${theme.space.sm} ${theme.space.sm}`};
-  flex-shrink: 0;
-  gap: 0.3125rem;
-
-  &:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 ${({ theme }) => theme.focus.ringSpread}
-      ${({ theme }) => theme.colors.focusRing};
-  }
-`
-
-const MobileFiltersBackdrop = styled.div<{ $visible: boolean }>`
-  display: ${({ $visible }) => ($visible ? 'block' : 'none')};
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.45);
-  z-index: ${({ theme }) => theme.zIndex.modal - 1};
-`
-
-const MobileFiltersPanel = styled.div<{ $visible: boolean }>`
-  display: ${({ $visible }) => ($visible ? 'block' : 'none')};
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: ${({ theme }) => theme.zIndex.modal};
-  background: ${({ theme }) => theme.colors.surface};
-  box-shadow: ${({ theme }) => theme.shadow.md};
-  border-radius: 0 0 ${({ theme }) => theme.radii.lg} ${({ theme }) => theme.radii.lg};
-  max-height: min(85vh, ${({ theme }) => theme.layout.mobileFiltersMax});
-  overflow-y: auto;
-`
-
-const MobileFiltersPanelHeader = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: ${({ theme }) => theme.space.md};
-  padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
-  border-bottom: ${({ theme }) => theme.borders.hairline} solid
-    ${({ theme }) => theme.colors.border};
-`
-
-const MobileFiltersPanelTitle = styled.h2`
-  margin: 0;
-  font-size: 1.0625rem;
-  font-weight: 600;
-`
-
-const MobileFiltersCloseBtn = styled.button`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  padding: 0;
-  border: none;
-  border-radius: ${({ theme }) => theme.radii.sm};
-  background: transparent;
-  color: ${({ theme }) => theme.colors.text};
-  font-size: 1.5rem;
-  line-height: 1;
-  cursor: pointer;
-
-  &:hover {
-    background: ${({ theme }) => theme.colors.bg};
-  }
-
-  &:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 ${({ theme }) => theme.focus.ringSpread}
-      ${({ theme }) => theme.colors.focusRing};
-  }
-`
-
-const MobilePanelRow = styled.div`
-  padding: ${({ theme }) => `${theme.space.md} ${theme.space.lg}`};
-  border-bottom: ${({ theme }) => theme.borders.hairline} solid
-    ${({ theme }) => theme.colors.border};
-
-  &:last-of-type {
-    border-bottom: none;
-  }
-`
-
-const MobilePanelSelect = styled(Select)`
-  width: 100%;
-  margin-top: ${({ theme }) => theme.space.xs};
-`
-
-const FilterField = styled.div`
-  min-width: 8.75rem;
-
-  @media (max-width: ${({ theme }) => theme.breakpoints.md}) {
-    width: 100%;
-    min-width: 0;
-  }
-`
-
-/** Full-width pagination on small screens; right-aligned flex growth on tablet+. */
-const FilterPaginationSlot = styled.div`
-  width: 100%;
-  min-width: 0;
-
-  @media (min-width: calc(${({ theme }) => theme.breakpoints.md} + ${({ theme }) => theme.borders.hairline})) {
-    width: auto;
-    flex: 1 1 12.5rem;
-    margin-left: auto;
-    display: flex;
-    justify-content: flex-end;
-    min-width: 0;
-  }
-`
-
-const StatusSelect = styled(Select)`
-  min-width: 8.75rem;
-  padding: ${({ theme }) => `${theme.space.xs} ${theme.space.sm}`};
-  font-size: 0.8125rem;
-`
-
-const STATUSES: TaskStatus[] = ['todo', 'in_progress', 'done']
-
-const STATUS_ORDER: Record<TaskStatus, number> = {
-  todo: 0,
-  in_progress: 1,
-  done: 2,
-}
-
-function sortTasksForView(rows: Task[]): Task[] {
-  return [...rows].sort((a, b) => {
-    const sd = STATUS_ORDER[a.status] - STATUS_ORDER[b.status]
-    if (sd !== 0) return sd
-    if (a.sort_rank !== b.sort_rank) return a.sort_rank - b.sort_rank
-    if (a.created_at < b.created_at) return -1
-    if (a.created_at > b.created_at) return 1
-    return a.id.localeCompare(b.id)
-  })
-}
-
-function rankBetween(prev: Task | undefined, next: Task | undefined): number {
-  const pr = prev?.sort_rank
-  const nr = next?.sort_rank
-  if (pr === undefined && nr === undefined) return 0
-  if (pr === undefined) return nr! - 1000
-  if (nr === undefined) return pr + 1000
-  const gap = nr - pr
-  if (gap > 1e-9) return pr + gap / 2
-  return pr + 1
-}
-
-function computeReorderRank(
-  taskList: Task[],
-  draggedId: string,
-  targetId: string,
-  place: 'before' | 'after',
-): number | null {
-  const dragged = taskList.find((t) => t.id === draggedId)
-  const target = taskList.find((t) => t.id === targetId)
-  if (!dragged || !target || dragged.status !== target.status) return null
-
-  const sameStatus = taskList.filter((t) => t.status === dragged.status)
-  const ordered = sameStatus.filter((t) => t.id !== draggedId)
-  const tIdx = ordered.findIndex((t) => t.id === targetId)
-  if (tIdx < 0) return null
-
-  let prev: Task | undefined
-  let next: Task | undefined
-  if (place === 'before') {
-    prev = tIdx > 0 ? ordered[tIdx - 1] : undefined
-    next = ordered[tIdx]
-  } else {
-    prev = ordered[tIdx]
-    next = tIdx + 1 < ordered.length ? ordered[tIdx + 1] : undefined
-  }
-  return rankBetween(prev, next)
-}
-
-function inferDropPlace(e: DragEvent, el: HTMLElement): 'before' | 'after' {
-  const rect = el.getBoundingClientRect()
-  return e.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
-}
-
-function IconTaskFilters() {
-  return (
-    <svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path
-        d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 2v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
-function IconChevron({ direction }: { direction: 'up' | 'down' }) {
-  return (
-    <svg
-      width="0.875rem"
-      height="0.875rem"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden
-      style={{
-        transform: direction === 'up' ? undefined : 'rotate(180deg)',
-        flexShrink: 0,
-      }}
-    >
-      <path d="M12 8l-6 6h12l-6-6z" />
-    </svg>
-  )
-}
-
-const BackLink = styled(Link)`
-  display: inline-block;
-  margin-bottom: ${({ theme }) => theme.space.md};
-  color: ${({ theme }) => theme.colors.primary};
-  font-weight: 600;
-  font-size: 0.9375rem;
-  text-decoration: none;
-
-  &:hover {
-    text-decoration: underline;
-  }
-`
-
-const FilterSkeletonBar = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  width: 100%;
-  gap: ${({ theme }) => theme.space.md};
-  align-items: flex-end;
-  margin-bottom: ${({ theme }) => theme.space.md};
-`
-
-const FilterSkeletonBarDesktop = styled(FilterSkeletonBar)`
-  @media (max-width: ${({ theme }) => theme.breakpoints.md}) {
-    display: none;
-  }
-`
-
-const MobileFilterSkeletonRow = styled.div`
-  display: none;
-
-  @media (max-width: ${({ theme }) => theme.breakpoints.md}) {
-    display: flex;
-    align-items: flex-end;
-    width: 100%;
-    margin-bottom: ${({ theme }) => theme.space.md};
-    min-width: 0;
-  }
-`
-
-const SkelePagination = styled.div`
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.space.xs};
-`
-
-const SkeleField = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.space.xs};
-`
-
-const TitleSkeletonBlock = styled.div`
-  flex: 1;
-  min-width: 12.5rem;
-`
-
-/** Single project: filters, status tabs, paginated tasks, and inline task status updates with silent refetch. */
+} from '../../lib/urlQueryParsers'
+import { mediaQuery } from '../../libs/theme'
+import type { TaskReorderHover } from './projectDetailTypes'
+import {
+  ALL,
+  computeReorderRank,
+  DEFAULT_TASK_ROWS_PER_PAGE,
+  DND_TASK_ID_TYPE,
+  inferDropPlace,
+  sortTasksForView,
+  STATUSES,
+  taskAssigneeLabel,
+  TASK_ROWS_PER_PAGE_OPTIONS,
+  userCanDeleteTask,
+} from './projectDetailHelpers'
+import { IconChevron, IconTaskFilters } from './ProjectDetailIcons'
+import {
+  ActionsTd,
+  ActionsTh,
+  CellEllipsis,
+  DeleteTaskBtn,
+  DesktopFilterBar,
+  DragDropHint,
+  DragDropSection,
+  DraggableTaskRow,
+  FilterField,
+  FilterPaginationSlot,
+  FilterSkeletonBarDesktop,
+  MobileFilterSkeletonRow,
+  MobileFiltersBackdrop,
+  MobileFiltersCloseBtn,
+  MobileFiltersOpenBtn,
+  MobileFiltersPanel,
+  MobileFiltersPanelHeader,
+  MobileFiltersPanelTitle,
+  MobileOnlyHeaderFilter,
+  MobilePanelRow,
+  MobilePanelSelect,
+  MobilePaginationToolbar,
+  Muted,
+  ProjectHeaderActions,
+  SkeleField,
+  SkelePagination,
+  StatusDropZone,
+  StatusDropZones,
+  StatusSelect,
+  Table,
+  TableWrap,
+  TaskActions,
+  TaskAssigneeTh,
+  TaskDescEllipsis,
+  TaskDueTh,
+  TaskPriorityTh,
+  TaskStatusTh,
+  TaskTitleTh,
+  Td,
+  TitleCell,
+  TitleDataTd,
+  TitleSkeletonBlock,
+} from './projectDetailStyles'
+
+/** Single project: filters, paginated tasks, drag-and-drop status/reorder, and silent refetch after mutations. */
 export function ProjectDetailPage() {
   const navigate = useNavigate()
   const { projectId } = useParams<{ projectId: string }>()
@@ -565,16 +110,8 @@ export function ProjectDetailPage() {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
   const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null)
-  const [reorderHover, setReorderHover] = useState<{
-    taskId: string
-    place: 'before' | 'after'
-  } | null>(null)
+  const [reorderHover, setReorderHover] = useState<TaskReorderHover | null>(null)
   const [taskTotal, setTaskTotal] = useState(0)
-  const [statusCounts, setStatusCounts] = useState<Record<TaskStatus, number>>({
-    todo: 0,
-    in_progress: 0,
-    done: 0,
-  })
 
   const filterStatus = useMemo(
     () => parseTaskStatusFilterFromQuery(searchParams.get('status')),
@@ -582,10 +119,6 @@ export function ProjectDetailPage() {
   )
   const filterAssignee = useMemo(
     () => parseAssigneeFromQuery(searchParams.get('assignee')),
-    [searchParams],
-  )
-  const tab = useMemo(
-    () => parseTaskTabFromQuery(searchParams.get('tab')),
     [searchParams],
   )
   const taskPage = useMemo(
@@ -627,7 +160,7 @@ export function ProjectDetailPage() {
         mergeTaskQuery({
           page: '1',
           status: '',
-          tab: STATUSES[tab],
+          tab: '',
         })
       } else {
         mergeTaskQuery({
@@ -637,7 +170,7 @@ export function ProjectDetailPage() {
         })
       }
     },
-    [mergeTaskQuery, tab],
+    [mergeTaskQuery],
   )
 
   const onAssigneeFilterChange = useCallback(
@@ -659,13 +192,9 @@ export function ProjectDetailPage() {
         setError(null)
       }
       try {
-        // API `status`: explicit filter, or current tab when no status/assignee filter, or omit when assignee-only.
+        // API `status`: set when the status dropdown filters; otherwise all statuses (omit param).
         const effectiveStatus: TaskStatus | undefined =
-          filterStatus !== ALL
-            ? (filterStatus as TaskStatus)
-            : filterAssignee === ALL
-              ? STATUSES[tab]
-              : undefined
+          filterStatus !== ALL ? (filterStatus as TaskStatus) : undefined
 
         const [projFull, taskRes, usersRes] = await Promise.all([
           getProjectApi(token, projectId),
@@ -687,7 +216,6 @@ export function ProjectDetailPage() {
         })
         setTasks(sortTasksForView(taskRes.tasks))
         setTaskTotal(taskRes.total)
-        setStatusCounts(taskRes.status_counts)
         if (taskRes.page !== taskPage) {
           mergeTaskQuery({ page: String(taskRes.page) })
         }
@@ -710,7 +238,6 @@ export function ProjectDetailPage() {
       projectId,
       filterStatus,
       filterAssignee,
-      tab,
       taskPage,
       taskPageSize,
       mergeTaskQuery,
@@ -747,8 +274,6 @@ export function ProjectDetailPage() {
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
   }, [])
-
-  const showTabs = filterStatus === ALL && filterAssignee === ALL
 
   async function handleStatusChange(task: Task, next: TaskStatus) {
     if (!token || task.status === next) return
@@ -896,7 +421,6 @@ export function ProjectDetailPage() {
   if (loading && !project) {
     return (
       <>
-        <BackLink to="/projects">← Projects</BackLink>
         <Row $justify="space-between" $align="flex-start" $wrap style={{ marginBottom: '0.5rem' }}>
           <TitleSkeletonBlock aria-busy="true" aria-label="Loading project">
             <SkeletonBar $height="1.65rem" $width="min(100%, 17.5rem)" />
@@ -941,30 +465,16 @@ export function ProjectDetailPage() {
             <SkeletonBar $height="2.35rem" $width="2.35rem" style={{ borderRadius: '50%' }} />
           </SkelePagination>
         </MobileFilterSkeletonRow>
-        <DesktopOnlyTabRow role="tablist" aria-label="Task status">
-          {STATUSES.map((s, i) => (
-            <TabBtn
-              key={s}
-              type="button"
-              role="tab"
-              disabled
-              tabIndex={-1}
-              aria-selected={i === 0}
-              $active={i === 0}
-            >
-              {s.replace('_', ' ')} (…)
-            </TabBtn>
-          ))}
-        </DesktopOnlyTabRow>
         <TableWrap>
           <Table>
             <thead>
               <tr>
-                <Th>Title</Th>
-                <Th className="hide-sm">Priority</Th>
-                <Th>Status</Th>
-                <Th className="hide-sm">Due</Th>
-                <Th />
+                <TaskTitleTh>Title</TaskTitleTh>
+                <TaskPriorityTh className="hide-sm">Priority</TaskPriorityTh>
+                <TaskStatusTh>Status</TaskStatusTh>
+                <TaskAssigneeTh className="hide-sm">Assignee</TaskAssigneeTh>
+                <TaskDueTh className="hide-sm">Due</TaskDueTh>
+                <ActionsTh aria-hidden />
               </tr>
             </thead>
             <tbody>
@@ -991,8 +501,6 @@ export function ProjectDetailPage() {
 
   return (
     <>
-      <BackLink to="/projects">← Projects</BackLink>
-
       <Row $justify="space-between" $align="flex-start" $wrap style={{ marginBottom: '0.5rem' }}>
         <div>
           <PageTitle style={{ marginBottom: '0.5rem' }}>{project?.name ?? '…'}</PageTitle>
@@ -1182,34 +690,12 @@ export function ProjectDetailPage() {
         </MobilePanelRow>
       </MobileFiltersPanel>
 
-      {showTabs && (
-        <DesktopOnlyTabRow role="tablist" aria-label="Task status">
-          {STATUSES.map((s, i) => (
-            <TabBtn
-              key={s}
-              type="button"
-              role="tab"
-              aria-selected={tab === i}
-              $active={tab === i}
-              onClick={() => {
-                mergeTaskQuery({
-                  page: '1',
-                  tab: STATUSES[i],
-                })
-              }}
-            >
-              {s.replace('_', ' ')} ({statusCounts[s]})
-            </TabBtn>
-          ))}
-        </DesktopOnlyTabRow>
-      )}
-
       <TableWrap aria-busy={loading}>
         {!loading && tasks.length > 0 ? (
           <DragDropSection>
             <DragDropHint id="task-dnd-hint">
               Drag onto a status zone to change status, or onto another row with the same status to
-              reorder. You can still use the status menu or keyboard as usual.
+              reorder.
             </DragDropHint>
             <StatusDropZones
               role="group"
@@ -1236,10 +722,11 @@ export function ProjectDetailPage() {
         <Table>
           <thead>
             <tr>
-              <Th>Title</Th>
-              <Th className="hide-sm">Priority</Th>
-              <Th>Status</Th>
-              <Th className="hide-sm">Due</Th>
+              <TaskTitleTh>Title</TaskTitleTh>
+              <TaskPriorityTh className="hide-sm">Priority</TaskPriorityTh>
+              <TaskStatusTh>Status</TaskStatusTh>
+              <TaskAssigneeTh className="hide-sm">Assignee</TaskAssigneeTh>
+              <TaskDueTh className="hide-sm">Due</TaskDueTh>
               <ActionsTh>Actions</ActionsTh>
             </tr>
           </thead>
@@ -1247,68 +734,88 @@ export function ProjectDetailPage() {
             {loading ? (
               <TaskTableSkeletonRows rows={5} />
             ) : (
-              tasks.map((t) => (
-                <DraggableTaskRow
-                  key={t.id}
-                  draggable={Boolean(token) && !loading}
-                  $isDragging={draggingTaskId === t.id}
-                  $reorderLine={
-                    reorderHover?.taskId === t.id ? reorderHover.place : null
-                  }
-                  onDragStart={(e) => handleTaskRowDragStart(e, t.id)}
-                  onDragEnd={endNativeDrag}
-                  onDragOver={(e) => handleRowDragOver(e, t)}
-                  onDragLeave={handleRowDragLeave}
-                  onDrop={(e) => handleRowDrop(e, t)}
-                >
-                  <Td>
-                    <TitleCell>{t.title}</TitleCell>
-                    {t.description ? <Muted>{t.description}</Muted> : null}
-                  </Td>
-                  <Td className="hide-sm">{t.priority}</Td>
-                  <Td>
-                    <StatusSelect
-                      draggable={false}
-                      value={t.status}
-                      onChange={(e) =>
-                        handleStatusChange(t, e.target.value as TaskStatus)
-                      }
-                      aria-label={`Status for ${t.title}`}
-                    >
-                      {STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {s.replace('_', ' ')}
-                        </option>
-                      ))}
-                    </StatusSelect>
-                  </Td>
-                  <Td className="hide-sm">{t.due_date ?? '—'}</Td>
-                  <ActionsTd>
-                    <TaskActions>
-                      <Button
-                        type="button"
-                        $variant="ghost"
-                        draggable={false}
-                        onClick={() => openEditTask(t)}
-                      >
-                        Edit
-                      </Button>
-                      {userCanDeleteTask(project, t, user?.id) ? (
-                        <DeleteTaskBtn
-                          draggable={false}
-                          aria-label={`Delete task ${t.title}`}
-                          onClick={() => {
-                            setDeleteTaskError(null)
-                            setTaskToDelete(t)
-                          }}
-                        >
-                          Delete
-                        </DeleteTaskBtn>
+              tasks.map((t) => {
+                const assigneeText = taskAssigneeLabel(
+                  t.assignee_id,
+                  users,
+                  user?.id,
+                )
+                const dueText = t.due_date ?? '—'
+                return (
+                  <DraggableTaskRow
+                    key={t.id}
+                    draggable={Boolean(token) && !loading}
+                    $isDragging={draggingTaskId === t.id}
+                    $reorderLine={
+                      reorderHover?.taskId === t.id ? reorderHover.place : null
+                    }
+                    onDragStart={(e) => handleTaskRowDragStart(e, t.id)}
+                    onDragEnd={endNativeDrag}
+                    onDragOver={(e) => handleRowDragOver(e, t)}
+                    onDragLeave={handleRowDragLeave}
+                    onDrop={(e) => handleRowDrop(e, t)}
+                  >
+                    <TitleDataTd>
+                      <TitleCell title={t.title}>{t.title}</TitleCell>
+                      {t.description ? (
+                        <TaskDescEllipsis title={t.description}>
+                          {t.description}
+                        </TaskDescEllipsis>
                       ) : null}
-                    </TaskActions>
-                  </ActionsTd>
-                </DraggableTaskRow>
-              ))
+                    </TitleDataTd>
+                    <Td className="hide-sm">
+                      <CellEllipsis title={t.priority}>{t.priority}</CellEllipsis>
+                    </Td>
+                    <Td>
+                      <StatusSelect
+                        draggable={false}
+                        value={t.status}
+                        title={`Status: ${t.status.replace('_', ' ')}`}
+                        onChange={(e) =>
+                          handleStatusChange(t, e.target.value as TaskStatus)
+                        }
+                        aria-label={`Status for ${t.title}`}
+                      >
+                        {STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {s.replace('_', ' ')}
+                          </option>
+                        ))}
+                      </StatusSelect>
+                    </Td>
+                    <Td className="hide-sm">
+                      <CellEllipsis title={assigneeText}>{assigneeText}</CellEllipsis>
+                    </Td>
+                    <Td className="hide-sm">
+                      <CellEllipsis title={dueText}>{dueText}</CellEllipsis>
+                    </Td>
+                    <ActionsTd>
+                      <TaskActions>
+                        <Button
+                          type="button"
+                          $variant="ghost"
+                          draggable={false}
+                          onClick={() => openEditTask(t)}
+                        >
+                          Edit
+                        </Button>
+                        {userCanDeleteTask(project, t, user?.id) ? (
+                          <DeleteTaskBtn
+                            draggable={false}
+                            aria-label={`Delete task ${t.title}`}
+                            onClick={() => {
+                              setDeleteTaskError(null)
+                              setTaskToDelete(t)
+                            }}
+                          >
+                            Delete
+                          </DeleteTaskBtn>
+                        ) : null}
+                      </TaskActions>
+                    </ActionsTd>
+                  </DraggableTaskRow>
+                )
+              })
             )}
           </tbody>
         </Table>
