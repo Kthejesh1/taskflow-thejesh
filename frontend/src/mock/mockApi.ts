@@ -63,6 +63,17 @@ function projectWithOwnerName(p: Project): Project {
   return { ...p, owner_name: u?.name ?? 'Unknown' }
 }
 
+function nextSortRankForProjectStatus(projectId: string, status: TaskStatus): number {
+  const same = store
+    .listTasks()
+    .filter((t) => t.project_id === projectId && t.status === status)
+  let max = 0
+  for (const t of same) {
+    if (t.sort_rank > max) max = t.sort_rank
+  }
+  return max + 1000
+}
+
 function userCanAccessProject(userId: string, projectId: string): boolean {
   const p = store.getProject(projectId)
   if (!p) return false
@@ -290,7 +301,16 @@ export async function listTasks(
   let list = store.listTasks().filter((t) => t.project_id === projectId)
   if (query?.status) list = list.filter((t) => t.status === query.status)
   if (query?.assignee) list = list.filter((t) => t.assignee_id === query.assignee)
-  list.sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
+  const statusOrder: TaskStatus[] = ['todo', 'in_progress', 'done']
+  list.sort((a, b) => {
+    const ia = statusOrder.indexOf(a.status)
+    const ib = statusOrder.indexOf(b.status)
+    if (ia !== ib) return ia - ib
+    if (a.sort_rank !== b.sort_rank) return a.sort_rank - b.sort_rank
+    if (a.created_at < b.created_at) return -1
+    if (a.created_at > b.created_at) return 1
+    return a.id < b.id ? -1 : 1
+  })
 
   let countBase = store.listTasks().filter((t) => t.project_id === projectId)
   if (query?.assignee) {
@@ -367,6 +387,7 @@ export async function createTask(
     created_at: now,
     updated_at: now,
     created_by: uid,
+    sort_rank: nextSortRankForProjectStatus(projectId, initialStatus),
   }
   store.addTask(task)
   return task
@@ -383,6 +404,7 @@ export async function updateTask(
     priority: TaskPriority
     assignee_id: string | null
     due_date: string | null
+    sort_rank: number
   }>,
   options?: { simulateFailure?: boolean },
 ): Promise<Task> {
@@ -396,7 +418,14 @@ export async function updateTask(
   if (!userCanAccessProject(uid, t.project_id)) {
     throw new MockApiError('forbidden', 403)
   }
-  const updated = store.updateTask(taskId, patch)
+  let effective: typeof patch = patch
+  if (patch.status !== undefined && patch.sort_rank === undefined && patch.status !== t.status) {
+    effective = {
+      ...patch,
+      sort_rank: nextSortRankForProjectStatus(t.project_id, patch.status),
+    }
+  }
+  const updated = store.updateTask(taskId, effective)
   if (!updated) throw new MockApiError('not found', 404)
   return updated
 }

@@ -18,6 +18,8 @@ export interface Project {
   created_at: string
   /** Owner display name; returned by list/create/get/update project APIs. */
   owner_name?: string
+  /** Present on `GET /projects/:id` (all tasks in project). */
+  tasks?: Task[]
 }
 
 export interface Task {
@@ -32,6 +34,8 @@ export interface Task {
   created_at: string
   updated_at: string
   created_by: string
+  /** Order within the same project and status (lower first). */
+  sort_rank: number
 }
 
 export interface UserPublic {

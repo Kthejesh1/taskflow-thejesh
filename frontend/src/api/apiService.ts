@@ -1,10 +1,11 @@
 /**
  * HTTP client for the Taskflow API: builds URLs from `urls.ts`, attaches Bearer token, unwraps `{ success, data }`.
+ * Errors: `{ error, fields? }` per assignment (401/403/404 use `{ error }` only).
  */
 import type { AuthResponse, Project, Task, TaskPriority, TaskStatus, UserPublic } from '../mock/types'
 import { API_URLS, buildPath, type EndpointDef } from './urls'
 
-const DEFAULT_BASE = 'http://localhost:4001';
+const DEFAULT_BASE = 'http://localhost:4001'
 
 function getBaseUrl(): string {
   const raw = process.env.REACT_APP_API_URL
@@ -36,7 +37,7 @@ export type ApiRequestOptions = {
 
 /**
  * Single entry for HTTP calls: resolves endpoint + optional body, path/query params, and auth header.
- * Expects backend envelope `{ success, message, data }`.
+ * Success: `{ success: true, message, data }`. Validation failure: `{ error, fields }`. Other errors: `{ error }`.
  */
 export async function apiRequest<T>(endpoint: EndpointDef, options: ApiRequestOptions = {}): Promise<T> {
   const base = getBaseUrl()
@@ -78,28 +79,32 @@ export async function apiRequest<T>(endpoint: EndpointDef, options: ApiRequestOp
     throw new ApiError('Network error  - Check your network connection', 0)
   }
 
-  const text = await res.text()
-  let json: unknown = null
-  try {
-    json = text ? JSON.parse(text) : null
-  } catch {
-    throw new ApiError('Invalid response from server', res.status || 500)
+  if (res.status === 204) {
+    return undefined as T
   }
 
-  // Validation errors (400) use a flat `{ error, fields }` body instead of the success envelope.
+  const text = await res.text()
+  let json: unknown = null
+  if (text) {
+    try {
+      json = JSON.parse(text)
+    } catch {
+      throw new ApiError('Invalid response from server', res.status || 500)
+    }
+  }
+
   if (json && typeof json === 'object' && !Array.isArray(json)) {
-    const flat = json as { error?: unknown; fields?: unknown }
-    if (
-      typeof flat.error === 'string' &&
-      flat.fields !== null &&
-      typeof flat.fields === 'object' &&
-      !Array.isArray(flat.fields)
-    ) {
-      throw new ApiError(
-        flat.error,
-        res.status,
-        flat.fields as Record<string, string>,
-      )
+    const o = json as { error?: unknown; fields?: unknown }
+    if (typeof o.error === 'string') {
+      if (
+        o.fields !== undefined &&
+        typeof o.fields === 'object' &&
+        o.fields !== null &&
+        !Array.isArray(o.fields)
+      ) {
+        throw new ApiError(o.error, res.status, o.fields as Record<string, string>)
+      }
+      throw new ApiError(o.error, res.status)
     }
   }
 
@@ -108,17 +113,12 @@ export async function apiRequest<T>(endpoint: EndpointDef, options: ApiRequestOp
     message?: string
     data?: unknown
   }
-  if (!envelope || typeof envelope.success !== 'boolean') {
+  if (!json || typeof envelope.success !== 'boolean') {
     throw new ApiError('Invalid response from server', res.status || 500)
   }
 
   if (!envelope.success) {
-    const data = envelope.data as { fields?: Record<string, string> } | null | undefined
-    throw new ApiError(
-      envelope.message || 'Request failed',
-      res.status,
-      data?.fields,
-    )
+    throw new ApiError(envelope.message || 'Request failed', res.status)
   }
 
   return envelope.data as T
@@ -132,15 +132,12 @@ export async function loginApi(email: string, password: string): Promise<AuthRes
   })
 }
 
-/** Register does not issue a JWT; sign in via `loginApi` afterward. */
-export type RegisterResponse = { user: UserPublic }
-
 export async function registerApi(
   name: string,
   email: string,
   password: string,
-): Promise<RegisterResponse> {
-  return apiRequest<RegisterResponse>(API_URLS.REGISTER, {
+): Promise<AuthResponse> {
+  return apiRequest<AuthResponse>(API_URLS.REGISTER, {
     body: {
       name: name.trim(),
       email: email.trim().toLowerCase(),
@@ -170,8 +167,10 @@ export async function listProjectsApi(
   })
 }
 
-export async function getProjectApi(token: string, projectId: string): Promise<Project> {
-  return apiRequest<Project>(API_URLS.PROJECT_GET, {
+export type ProjectWithTasks = Project & { tasks: Task[] }
+
+export async function getProjectApi(token: string, projectId: string): Promise<ProjectWithTasks> {
+  return apiRequest<ProjectWithTasks>(API_URLS.PROJECT_GET, {
     token,
     pathParams: { id: projectId },
   })
@@ -243,6 +242,7 @@ export async function updateTaskApi(
     priority: TaskPriority
     assignee_id: string | null
     due_date: string | null
+    sort_rank: number
   }>,
 ): Promise<Task> {
   return apiRequest<Task>(API_URLS.TASK_UPDATE, {
@@ -253,7 +253,7 @@ export async function updateTaskApi(
 }
 
 export async function deleteTaskApi(token: string, taskId: string): Promise<void> {
-  await apiRequest<null>(API_URLS.TASK_DELETE, {
+  await apiRequest<undefined>(API_URLS.TASK_DELETE, {
     token,
     pathParams: { id: taskId },
   })

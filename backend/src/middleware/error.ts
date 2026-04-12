@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express'
 import { HttpError } from '../errors.js'
 import type { Logger } from 'pino'
-import { sendError, sendValidationError } from '../util/apiResponse.js'
+import { sendSpecError, sendValidationError } from '../util/apiResponse.js'
 import { isDatabaseError, mapDatabaseError } from '../util/mapDatabaseError.js'
 
 const GENERIC_FAILURE =
@@ -15,18 +15,18 @@ export function errorHandler(logger: Logger) {
         sendValidationError(res, err.status, err.message, err.fields)
         return
       }
-      sendError(res, err.status, err.message, null)
+      sendSpecError(res, err.status, err.message)
       return
     }
     if (isDatabaseError(err)) {
       const mapped = mapDatabaseError(err)
       if (mapped) {
         logger.warn({ err, pgCode: err.code }, 'database error')
-        sendError(res, mapped.status, mapped.message, null)
+        sendSpecError(res, mapped.status, mapped.message)
         return
       }
     }
     logger.error({ err }, 'unhandled error')
-    sendError(res, 500, GENERIC_FAILURE, null)
+    sendSpecError(res, 500, GENERIC_FAILURE)
   }
 }

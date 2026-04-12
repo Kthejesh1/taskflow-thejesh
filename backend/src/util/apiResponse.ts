@@ -6,13 +6,12 @@ export type ApiSuccessBody<T = unknown> = {
   data: T
 }
 
-export type ApiErrorBody = {
-  success: false
-  message: string
-  data: Record<string, unknown> | null
+/** Non-validation failures (401 / 403 / 404 / 400 DB / 409 / 500): assignment-shaped `{ error }`. */
+export type ApiSpecErrorBody = {
+  error: string
 }
 
-/** Validation failures (HTTP 400): flat body, no success envelope. */
+/** Validation failures (HTTP 400): flat body with `fields`. */
 export type ApiValidationErrorBody = {
   error: string
   fields: Record<string, string>
@@ -23,13 +22,9 @@ export function sendSuccess<T>(res: Response, statusCode: number, message: strin
   res.status(statusCode).json(body)
 }
 
-export function sendError(
-  res: Response,
-  statusCode: number,
-  message: string,
-  data: Record<string, unknown> | null = null,
-): void {
-  const body: ApiErrorBody = { success: false, message, data }
+/** Spec: `{ "error": "unauthorized" | "forbidden" | "not found" | ... }` (no `success` envelope). */
+export function sendSpecError(res: Response, statusCode: number, error: string): void {
+  const body: ApiSpecErrorBody = { error }
   res.status(statusCode).json(body)
 }
 

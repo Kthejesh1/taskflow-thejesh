@@ -2,166 +2,183 @@
 
 ## 1. Overview
 
-TaskFlow is a small task-management product: users register, log in with JWT, create **projects**, add **tasks** (status, priority, assignee, due date), and see work grouped and filtered in the UI.
+TaskFlow is a small web app for managing **projects** and **tasks**. You can register, log in, create projects, add tasks (status, priority, assignee, due date), filter and paginate lists, and drag tasks to change status or reorder within the same status.
 
 **Tech stack**
 
-- **Backend:** Node.js 20, Express, PostgreSQL 16, `pg`, bcrypt (cost ≥ 12), JWT (24h), request validation aligned with the frontend rules and mapped to the assignment’s `{ error, fields }` shape, **pino** + **pino-http** for structured logs.
-- **Frontend:** React (Create React App) + TypeScript, styled-components, React Router. The UI currently talks to an **in-memory mock API** in `frontend/src/mock/`; swapping to the real API is a small follow-up (same routes and JSON shapes as this backend).
-- **Infra:** Root `docker-compose.yml` starts Postgres, the API (migrations run on container start), and a static **nginx** build of the React app.
+- **Backend:** Node.js, Express, PostgreSQL, JWT auth, bcrypt for passwords.
+- **Frontend:** React (Create React App), TypeScript, styled-components, React Router. The UI talks to the API (default `http://localhost:4001`; set `REACT_APP_API_URL` to override).
+- **Dev / deploy:** Docker Compose runs Postgres, the API, and a static build of the frontend (nginx).
 
-The take-home brief preferred **Go** for the API; this submission uses **Node/Express** instead, as allowed, with that choice documented here.
+## 2. Architecture Decisions
 
-## 2. Architecture decisions
+**Backend:** Express is wired with **middleware** (auth JWT, JSON, errors), **controllers** for each area, **mappers** / DB access for shaping rows into API payloads, **routing** split by resource, and **logging** (structured HTTP logs).
 
-- **Monorepo** with `backend/` and `frontend/` so one clone and one `docker compose up` match the rubric.
-- **SQL migrations** are plain `.up.sql` / `.down.sql` files applied by a tiny runner (`src/db/runMigrations.ts`) on API startup (Docker entrypoint runs `migrate` then `node`). No ORM auto-migrate.
-- **JWT in `Authorization: Bearer`** with claims `user_id`, `email`, and `sub` (same as `user_id`). Stateless auth; no refresh tokens (out of scope).
-- **Project visibility** matches the mock: list projects you **own** or where you are **assignee** on at least one task. **GET /projects/:id** returns **403** if the project exists but you have no access (same as the frontend mock).
-- **`tasks.created_by`** is stored and returned in JSON so **DELETE /tasks/:id** can allow **project owner or creator**, per rubric (extra field allowed on the spec).
-- **Graceful shutdown:** **SIGTERM** / **SIGINT** close the HTTP server and the `pg` pool before exit (see `src/index.ts`).
-- **Docker API image:** multi-stage build (compile TypeScript → slim runtime with production `npm ci`).
+**Frontend:** **State** lives in React context and local page state; the UI uses **loading** states and skeletons, **pagination** on lists, **theming** (light/dark), and shared **design pieces** such as panels, modals/popups, cards, and form controls.
 
-**Intentionally omitted:** refresh tokens, pagination, `/projects/:id/stats`, WebSockets, and wiring the React app to the live API (documented under “More time”).
+### Folder structure
 
-## 3. Running locally
+High-level layout (omits `node_modules`, build output, and config noise):
 
-Prerequisites: **Docker** and **Docker Compose** only.
+```
+taskflow-thejesh/
+├── backend/
+├── frontend/
+├── docker-compose.yml
+└── .env.example
+```
+
+**Backend** — HTTP API, SQL migrations, Docker image
+
+```
+backend/
+├── migrations/                 # *.up.sql / *.down.sql (schema + seed)
+├── src/
+│   ├── controllers/            # request handlers (auth, projects, tasks, users)
+│   ├── routes/                 # Express routers → controllers
+│   ├── middleware/             # JWT auth, error handler
+│   ├── db/                     # pool, migrations runner, project access helpers
+│   ├── mappers/                # DB rows → API JSON (e.g. tasks)
+│   ├── validation/             # input rules (+ tests where useful)
+│   ├── util/                   # pagination, dates, API envelope helpers
+│   ├── logging/                # pino-http serializers
+│   ├── app.ts                  # express app factory (middleware + route mount order)
+│   ├── index.ts                # server entry, graceful shutdown
+│   └── migrate.ts              # CLI: migrate up / down
+├── Dockerfile
+└── docker-entrypoint.sh        # migrate then node
+```
+
+**Frontend** — React SPA (source under `src/`)
+
+```
+frontend/
+├── public/
+├── src/
+│   ├── api/                    # urls.ts + apiService (fetch, auth, envelopes)
+│   ├── pages/                  # route screens (login, register, projects, project detail)
+│   ├── components/             # modals, table skeletons, protected shell
+│   ├── context/                # AuthContext, ThemeModeContext
+│   ├── lib/                    # validation, URL/query parsers, small helpers
+│   ├── libs/
+│   │   ├── layout/             # page chrome (container, stack, titles)
+│   │   └── ui/                 # buttons, inputs, cards, pagination, theme
+│   ├── mock/                   # optional in-memory API + shared types
+│   ├── App.tsx                 # routes + providers
+│   └── index.tsx
+└── Dockerfile                  # production build → nginx
+```
+
+## 3. Running Locally
+
+Assume **Docker** is installed and nothing else is required.
 
 ```bash
-git clone <your-repo-url> taskflow-thejesh
+git clone https://github.com/Kthejesh1/taskflow-thejesh.git
 cd taskflow-thejesh
 cp .env.example .env
-# Edit .env — set JWT_SECRET to a long random value
+# Edit .env and set JWT_SECRET to a long random string (required for real use).
 docker compose up --build
 ```
 
-- **Frontend (static build):** http://localhost:3000  
+- **App in the browser:** http://localhost:3000  
 - **API:** http://localhost:4001  
 
-The UI still uses the **mock** client until you point it at the API (see section 7).
+## 4. Running Migrations
 
-**Local API without Docker (optional)**
+**With Docker:** Migrations run **automatically** when the API container starts (`docker-entrypoint.sh` runs migrate, then the server).
 
-The backend loads **`.env`** from `backend/` first, then the **repo root** `.env`, so you can keep one file at the root or copy [`backend/.env.example`](backend/.env.example) to `backend/.env`.
+**Without Docker** (from the `backend/` folder, with `DATABASE_URL` set in `.env`):
 
 ```bash
 cd backend
-cp .env.example .env   # or cp ../.env.example ../.env at repo root
-# Edit .env: set DATABASE_URL (Postgres must be running) and JWT_SECRET
 npm install
 npm run migrate:up
-npm run dev          # hot reload
-# or: npm run build && npm start
 ```
 
-## 4. Running migrations
-
-- **In Docker:** migrations run automatically before the server starts (`backend/docker-entrypoint.sh`).
-- **Manually (from `backend/` with `DATABASE_URL` set):**
+To undo the **last** migration only:
 
 ```bash
-npm run migrate:up    # apply pending .up.sql files
-npm run migrate:down  # revert the last applied migration pair
+npm run migrate:down
 ```
 
-## 5. Test credentials
+## 5. Test Credentials
 
-After migrations + seed (`002_seed`):
+Use these after the DB is migrated and seeded (seed runs as part of migration `002_seed`):
 
-| Field    | Value           |
-| -------- | --------------- |
-| Email    | `test@example.com` |
-| Password | `password123`   |
+```
+Email:    test@example.com
+Password: password123
+```
 
-Seed also creates one project and three tasks (`todo`, `in_progress`, `done`).
+The seed also adds one sample project and three tasks (different statuses).
 
-## 6. API reference
+## 6. API Reference
 
-Base URL: `http://localhost:4001` (when using Compose).  
-`Content-Type: application/json` on all JSON bodies.
+**Base URL:** `http://localhost:4001`  
+**Headers:** `Content-Type: application/json` for bodies; `Authorization: Bearer <token>` for protected routes.
 
-**Response envelope:** success responses use  
-`{ "success": true, "message": "<string>", "data": <payload> }`.  
-Most errors use  
-`{ "success": false, "message": "<string>", "data": null }`.  
-**Validation errors (HTTP 400)** use a flat body (no `success` field):  
-`{ "error": "validation failed", "fields": { "email": "Email is required" } }`.
-
-### Auth
-
-**POST /auth/register** — 201
+**Success shape:**
 
 ```json
-{ "name": "Jane Doe", "email": "jane@example.com", "password": "secret123" }
+{ "success": true, "message": "…", "data": { } }
 ```
 
-Response (no JWT — sign in with **POST /auth/login** afterward):
+**Validation error (400):**
 
 ```json
-{
-  "success": true,
-  "message": "Registration successful",
-  "data": {
-    "user": { "id": "uuid", "name": "Jane Doe", "email": "jane@example.com" }
-  }
-}
+{ "error": "validation failed", "fields": { "email": "Email is required" } }
 ```
 
-**POST /auth/login** — 200, `data`: `{ "token": "<jwt>", "user": { "id", "name", "email" } }`, `"Login successful"`. Invalid credentials → **401** with `success: false` and `message: "unauthorized"`.
+**Other errors (401 / 403 / 404 / many 400s):**
 
-### Users (Bearer required)
+```json
+{ "error": "unauthorized" }
+```
 
-| Method | Path | Notes |
-|--------|------|--------|
-| GET | `/users` | All users (`id`, `name`, `email`, `created_at`) — for assignee pickers, etc. |
+**Example — login**
 
-### Projects (Bearer required)
+`POST /auth/login`
 
-| Method | Path | Notes |
-|--------|------|--------|
-| GET | `/projects` | Query: `?page=1&limit=10` (defaults **1** / **10**, max `limit` **50**). `data`: `projects[]`, `total`, `page`, `limit`; each project includes `owner_name` |
-| POST | `/projects` | Body: `{ "name", "description?" }` — 201 |
-| GET | `/projects/:id` | Project metadata only (list tasks via `GET /projects/:id/tasks`) |
-| PATCH | `/projects/:id` | Owner only; `{ "name?", "description?" }` |
-| DELETE | `/projects/:id` | Owner only — **200** with `data: null` |
+```json
+{ "email": "test@example.com", "password": "password123" }
+```
 
-### Tasks (Bearer required)
+Response `data`: `{ "token": "<jwt>", "user": { "id", "name", "email" } }`.
 
 | Method | Path | Notes |
 |--------|------|--------|
-| GET | `/projects/:id/tasks` | Query: `status`, `assignee`, `page` (default **1**), `limit` (default **10**, max **50**). `data`: `tasks[]`, `total`, `page`, `limit`, `status_counts` (`todo` / `in_progress` / `done`, respecting `assignee` only) |
-| POST | `/projects/:id/tasks` | Body: `title`, optional `description`, `status`, `priority`, `assignee_id`, `due_date` — **201** |
-| PATCH | `/tasks/:id` | Partial update — **200** |
-| DELETE | `/tasks/:id` | **200** with `data: null`; allowed if project **owner** or task **creator** |
+| POST | `/auth/register` | Body: `name`, `email`, `password` → 201 + token + user |
+| POST | `/auth/login` | Body: `email`, `password` → 200 + token + user |
+| GET | `/users` | List users (for assignee pickers) |
+| GET | `/projects` | Query: `page`, `limit` (paginated list + `owner_name`) |
+| POST | `/projects` | Body: `name`, optional `description` |
+| GET | `/projects/:id` | Project + **all** tasks in that project |
+| PATCH | `/projects/:id` | Owner only: `name`, `description` |
+| DELETE | `/projects/:id` | Owner only → **204** |
+| GET | `/projects/:id/tasks` | Query: `status`, `assignee`, `page`, `limit` → tasks + `total` + `status_counts` |
+| POST | `/projects/:id/tasks` | Create task (`title` required; optional `description`, `status`, `priority`, `assignee_id`, `due_date`) |
+| PATCH | `/tasks/:id` | Partial update (`title`, `description`, `status`, `priority`, `assignee_id`, `due_date`, **`sort_rank`**) |
+| DELETE | `/tasks/:id` | **204** if you are project owner or task creator |
 
-### Errors
+There is a faskflow.postman_collection.json for postman collection
+## 7. What You'd Do With More Time
 
-- **400** validation: `{ "error": "validation failed", "fields": { "<field>": "<message>" } }` (no `success` envelope)  
-- **401** / **403** / **404**: `success: false`, `message` (`"unauthorized"`, `"forbidden"`, `"not found"`), `data: null`  
-- **400** / **409** (database constraints): short messages such as `Invalid id format`, `Invalid date or time value`, `Invalid reference: related record does not exist`, `This record already exists` when Postgres reports a known error class  
-- **500** (unexpected): `success: false` with a generic message (details stay in server logs only)
-
-## 7. What you’d do with more time
-
-- **Frontend ↔ API:** set `REACT_APP_API_URL` (see `frontend/.env.example`); the app uses `frontend/src/api/apiService.ts` + `urls.ts` against the real backend (`mock/` is unused by the UI now).
-- **Refresh tokens**, rate limiting, and stricter CORS for production.
-- **GET /projects/:id/stats** from the bonus brief.
-- **More integration tests** (CI job with Postgres service container); **Bruno/Postman** collection checked into `docs/`.
-- **Helmet**, request ID propagation, and migration tool (e.g. node-pg-migrate) with richer metadata instead of the minimal runner.
+- **Production:** stricter secrets handling, rate limiting, Helmet, shorter-lived JWTs + refresh tokens, and tighter CORS.
+- **Testing:** more integration coverage in CI with a Postgres service container.
+- **Reorder UX:** if lists get large, a dedicated “reorder” batch API or normalizing `sort_rank` in the background so fractions never run out of room.
+- **Mobile drag-and-drop:** pointer/touch-friendly reorder (or keep status/select as the main path).
+- **Docs:** a small OpenAPI spec or Bruno collection for reviewers who prefer clicking to reading tables.
 
 ---
 
-### Tests
+**Optional — run backend tests locally**
 
 ```bash
 cd backend
-npm install
-# Integration tests (need Postgres + DATABASE_URL):
-export DATABASE_URL=postgres://taskflow:taskflow@127.0.0.1:5432/taskflow
+export DATABASE_URL=postgres://taskflow:taskflow_dev_pass@127.0.0.1:5432/taskflow
 export JWT_SECRET=integration-test-jwt-secret-minimum-length-32-chars
-npm run migrate:up
-npm test
+npm install && npm run migrate:up && npm test
 ```
 
-Without `DATABASE_URL`, only fast **unit** validation tests run; integration tests are skipped.
+If `DATABASE_URL` is not set, only fast unit tests run; integration tests are skipped.

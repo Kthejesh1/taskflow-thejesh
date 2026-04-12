@@ -7,6 +7,8 @@ import {
   getProjectNameValidationError,
   PROJECT_NAME_DUPLICATE_MSG,
 } from '../validation/project.js'
+import type { TaskRow } from '../mappers/task.js'
+import { mapTaskRow } from '../mappers/task.js'
 import { toIsoTimestamp } from '../util/dates.js'
 import { sendSuccess } from '../util/apiResponse.js'
 import { clampPageAndOffset, parsePaginationQuery } from '../util/pagination.js'
@@ -163,6 +165,14 @@ export async function getProject(
       throw new HttpError(403, 'forbidden')
     }
     const owner_name = await ownerDisplayName(p.owner_id)
+    const tasksR = await pool.query<TaskRow>(
+      `SELECT id, title, description, status, priority, project_id, assignee_id, due_date,
+              created_at, updated_at, created_by, sort_rank
+       FROM tasks WHERE project_id = $1
+       ORDER BY status ASC, sort_rank ASC, created_at ASC, id ASC`,
+      [projectId],
+    )
+    const tasks = tasksR.rows.map((row) => mapTaskRow(row))
     sendSuccess(res, 200, 'Project fetched successfully', {
       id: p.id,
       name: p.name,
@@ -170,6 +180,7 @@ export async function getProject(
       owner_id: p.owner_id,
       created_at: toIsoTimestamp(p.created_at),
       owner_name,
+      tasks,
     })
   } catch (e) {
     next(e)
@@ -284,7 +295,7 @@ export async function deleteProject(
       throw new HttpError(403, 'forbidden')
     }
     await pool.query('DELETE FROM projects WHERE id = $1', [projectId])
-    sendSuccess(res, 200, 'Project deleted successfully', null)
+    res.status(204).end()
   } catch (e) {
     next(e)
   }

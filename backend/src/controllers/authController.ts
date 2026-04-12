@@ -46,7 +46,9 @@ export async function register(
       [name, email, hash],
     )
     const user = ins.rows[0]
+    const token = signToken(user.id, user.email)
     sendSuccess(res, 201, 'Registration successful', {
+      token,
       user: { id: user.id, name: user.name, email: user.email },
     })
   } catch (e) {

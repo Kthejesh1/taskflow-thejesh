@@ -12,6 +12,7 @@ export type TaskRow = {
   created_at: Date
   updated_at: Date
   created_by: string
+  sort_rank: number
 }
 
 export function mapTaskRow(row: TaskRow): Record<string, unknown> {
@@ -27,5 +28,6 @@ export function mapTaskRow(row: TaskRow): Record<string, unknown> {
     created_at: toIsoTimestamp(row.created_at),
     updated_at: toIsoTimestamp(row.updated_at),
     created_by: row.created_by,
+    sort_rank: row.sort_rank,
   }
 }

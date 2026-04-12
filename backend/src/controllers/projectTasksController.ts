@@ -75,9 +75,9 @@ export async function listProjectTasks(
     const offIdx = fp + 1
     const r = await pool.query<TaskRow>(
       `SELECT id, title, description, status, priority, project_id, assignee_id, due_date,
-              created_at, updated_at, created_by
+              created_at, updated_at, created_by, sort_rank
        FROM tasks WHERE ${filterSql}
-       ORDER BY created_at ASC
+       ORDER BY sort_rank ASC, created_at ASC, id ASC
        LIMIT $${limIdx} OFFSET $${offIdx}`,
       listParams,
     )
@@ -163,12 +163,18 @@ export async function createProjectTask(
       }
     }
     const dueDate = normalizeDueDateInput(body.due_date)
+    const rankR = await pool.query<{ m: string }>(
+      `SELECT COALESCE(MAX(sort_rank), 0)::text AS m
+       FROM tasks WHERE project_id = $1 AND status = $2::task_status`,
+      [projectId, initialStatus],
+    )
+    const nextRank = (parseFloat(rankR.rows[0]?.m ?? '0') || 0) + 1000
     const ins = await pool.query<TaskRow>(
       `INSERT INTO tasks (
-         title, description, status, priority, project_id, assignee_id, due_date, created_by
-       ) VALUES ($1, $2, $3::task_status, $4::task_priority, $5, $6, $7, $8)
+         title, description, status, priority, project_id, assignee_id, due_date, created_by, sort_rank
+       ) VALUES ($1, $2, $3::task_status, $4::task_priority, $5, $6, $7, $8, $9)
        RETURNING id, title, description, status, priority, project_id, assignee_id, due_date,
-                 created_at, updated_at, created_by`,
+                 created_at, updated_at, created_by, sort_rank`,
       [
         body.title!.trim(),
         description,
@@ -178,6 +184,7 @@ export async function createProjectTask(
         assigneeId,
         dueDate,
         uid,
+        nextRank,
       ],
     )
     sendSuccess(res, 201, 'Task created successfully', mapTaskRow(ins.rows[0]))

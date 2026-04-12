@@ -36,8 +36,7 @@ describe.skipIf(!hasDb)('HTTP API (integration)', () => {
       password: 'wrong',
     })
     expect(res.status).toBe(401)
-    expect(res.body.success).toBe(false)
-    expect(res.body.message).toBe('unauthorized')
+    expect(res.body).toEqual({ error: 'unauthorized' })
   })
 
   it('POST /auth/login validation returns flat error + fields', async () => {
@@ -55,6 +54,17 @@ describe.skipIf(!hasDb)('HTTP API (integration)', () => {
   it('GET /projects without token returns 401', async () => {
     const res = await request(app).get('/projects')
     expect(res.status).toBe(401)
+    expect(res.body).toEqual({ error: 'unauthorized' })
+  })
+
+  it('GET /projects/:id includes tasks array', async () => {
+    const res = await request(app)
+      .get(`/projects/${seedProjectId}`)
+      .set('Authorization', `Bearer ${token}`)
+    expect(res.status).toBe(200)
+    expect(res.body.success).toBe(true)
+    expect(Array.isArray(res.body.data.tasks)).toBe(true)
+    expect(res.body.data.tasks.length).toBeGreaterThanOrEqual(3)
   })
 
   it('GET /users returns users including seed user', async () => {
@@ -113,6 +123,21 @@ describe.skipIf(!hasDb)('HTTP API (integration)', () => {
     expect(res.body.data.status).toBe('in_progress')
     await pool.query(
       `UPDATE tasks SET status = 'todo', updated_at = now() WHERE id = $1`,
+      [seedTaskTodo],
+    )
+  })
+
+  it('PATCH /tasks/:id updates sort_rank', async () => {
+    const { pool } = await import('../../src/db/pool.js')
+    const res = await request(app)
+      .patch(`/tasks/${seedTaskTodo}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ sort_rank: 12.5 })
+    expect(res.status).toBe(200)
+    expect(res.body.success).toBe(true)
+    expect(res.body.data.sort_rank).toBe(12.5)
+    await pool.query(
+      `UPDATE tasks SET sort_rank = 1000, updated_at = now() WHERE id = $1`,
       [seedTaskTodo],
     )
   })

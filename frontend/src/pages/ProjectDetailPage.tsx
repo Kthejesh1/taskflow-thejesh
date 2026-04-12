@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import styled from 'styled-components'
 import { Button } from '../libs/ui/Button'
@@ -36,6 +36,9 @@ const ALL = ''
 const TASK_ROWS_PER_PAGE_OPTIONS = [10, 20, 30] as const
 const DEFAULT_TASK_ROWS_PER_PAGE = TASK_ROWS_PER_PAGE_OPTIONS[0]
 
+/** Native DnD payload (HTML5); keep in sync with drag handlers below. */
+const DND_TASK_ID_TYPE = 'text/plain'
+
 const TabRow = styled.div`
   display: flex;
   flex-wrap: wrap;
@@ -69,6 +72,71 @@ const TabBtn = styled.button<{ $active?: boolean }>`
     background: ${({ theme }) => theme.colors.bg};
     color: ${({ theme }) => theme.colors.text};
   }
+`
+
+const DragDropHint = styled.p`
+  margin: 0 0 ${({ theme }) => theme.space.sm};
+  font-size: 0.8125rem;
+  color: ${({ theme }) => theme.colors.textMuted};
+  line-height: 1.4;
+`
+
+const DragDropSection = styled.div`
+  padding: ${({ theme }) => `${theme.space.md} ${theme.space.md}`};
+  padding-bottom: ${({ theme }) => theme.space.sm};
+  border-bottom: ${({ theme }) => theme.borders.hairline} solid
+    ${({ theme }) => theme.colors.border};
+`
+
+const StatusDropZones = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.space.sm};
+`
+
+const StatusDropZone = styled.div<{ $active?: boolean }>`
+  flex: 1 1 5.5rem;
+  min-height: 2.5rem;
+  padding: ${({ theme }) => theme.space.sm};
+  border: ${({ theme }) => theme.borders.hairline} dashed
+    ${({ theme, $active }) => ($active ? theme.colors.primary : theme.colors.border)};
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background: ${({ theme, $active }) => ($active ? theme.colors.bg : theme.colors.surface)};
+  color: ${({ theme, $active }) => ($active ? theme.colors.primary : theme.colors.textMuted)};
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
+`
+
+const DraggableTaskRow = styled.tr<{
+  $isDragging?: boolean
+  $reorderLine?: 'before' | 'after' | null
+}>`
+  cursor: grab;
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  ${({ $isDragging }) =>
+    $isDragging &&
+    `
+    opacity: 0.55;
+  `}
+
+  ${({ $reorderLine, theme }) =>
+    $reorderLine === 'before'
+      ? `box-shadow: inset 0 3px 0 0 ${theme.colors.primary};`
+      : $reorderLine === 'after'
+        ? `box-shadow: inset 0 -3px 0 0 ${theme.colors.primary};`
+        : ''}
 `
 
 const TableWrap = styled.div`
@@ -287,6 +355,66 @@ const StatusSelect = styled(Select)`
 
 const STATUSES: TaskStatus[] = ['todo', 'in_progress', 'done']
 
+const STATUS_ORDER: Record<TaskStatus, number> = {
+  todo: 0,
+  in_progress: 1,
+  done: 2,
+}
+
+function sortTasksForView(rows: Task[]): Task[] {
+  return [...rows].sort((a, b) => {
+    const sd = STATUS_ORDER[a.status] - STATUS_ORDER[b.status]
+    if (sd !== 0) return sd
+    if (a.sort_rank !== b.sort_rank) return a.sort_rank - b.sort_rank
+    if (a.created_at < b.created_at) return -1
+    if (a.created_at > b.created_at) return 1
+    return a.id.localeCompare(b.id)
+  })
+}
+
+function rankBetween(prev: Task | undefined, next: Task | undefined): number {
+  const pr = prev?.sort_rank
+  const nr = next?.sort_rank
+  if (pr === undefined && nr === undefined) return 0
+  if (pr === undefined) return nr! - 1000
+  if (nr === undefined) return pr + 1000
+  const gap = nr - pr
+  if (gap > 1e-9) return pr + gap / 2
+  return pr + 1
+}
+
+function computeReorderRank(
+  taskList: Task[],
+  draggedId: string,
+  targetId: string,
+  place: 'before' | 'after',
+): number | null {
+  const dragged = taskList.find((t) => t.id === draggedId)
+  const target = taskList.find((t) => t.id === targetId)
+  if (!dragged || !target || dragged.status !== target.status) return null
+
+  const sameStatus = taskList.filter((t) => t.status === dragged.status)
+  const ordered = sameStatus.filter((t) => t.id !== draggedId)
+  const tIdx = ordered.findIndex((t) => t.id === targetId)
+  if (tIdx < 0) return null
+
+  let prev: Task | undefined
+  let next: Task | undefined
+  if (place === 'before') {
+    prev = tIdx > 0 ? ordered[tIdx - 1] : undefined
+    next = ordered[tIdx]
+  } else {
+    prev = ordered[tIdx]
+    next = tIdx + 1 < ordered.length ? ordered[tIdx + 1] : undefined
+  }
+  return rankBetween(prev, next)
+}
+
+function inferDropPlace(e: DragEvent, el: HTMLElement): 'before' | 'after' {
+  const rect = el.getBoundingClientRect()
+  return e.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+}
+
 function IconTaskFilters() {
   return (
     <svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -391,6 +519,12 @@ export function ProjectDetailPage() {
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [optimisticError, setOptimisticError] = useState<string | null>(null)
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
+  const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
+  const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null)
+  const [reorderHover, setReorderHover] = useState<{
+    taskId: string
+    place: 'before' | 'after'
+  } | null>(null)
   const [taskTotal, setTaskTotal] = useState(0)
   const [statusCounts, setStatusCounts] = useState<Record<TaskStatus, number>>({
     todo: 0,
@@ -507,7 +641,7 @@ export function ProjectDetailPage() {
           created_at: projFull.created_at,
           owner_name: projFull.owner_name,
         })
-        setTasks(taskRes.tasks)
+        setTasks(sortTasksForView(taskRes.tasks))
         setTaskTotal(taskRes.total)
         setStatusCounts(taskRes.status_counts)
         if (taskRes.page !== taskPage) {
@@ -575,14 +709,109 @@ export function ProjectDetailPage() {
   async function handleStatusChange(task: Task, next: TaskStatus) {
     if (!token || task.status === next) return
     setOptimisticError(null)
+    const prev = task.status
+    setTasks((rows) => rows.map((t) => (t.id === task.id ? { ...t, status: next } : t)))
     try {
       await updateTaskApi(token, task.id, { status: next })
       await load({ silent: true })
     } catch (e) {
+      setTasks((rows) => rows.map((t) => (t.id === task.id ? { ...t, status: prev } : t)))
       setOptimisticError(
         e instanceof ApiError ? e.message : 'Could not update status. Reverted.',
       )
     }
+  }
+
+  function endNativeDrag() {
+    setDraggingTaskId(null)
+    setDragOverStatus(null)
+    setReorderHover(null)
+  }
+
+  function handleTaskRowDragStart(e: DragEvent, taskId: string) {
+    e.dataTransfer.setData(DND_TASK_ID_TYPE, taskId)
+    e.dataTransfer.effectAllowed = 'move'
+    setDraggingTaskId(taskId)
+  }
+
+  function handleStatusZoneDragOver(e: DragEvent, status: TaskStatus) {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    setDragOverStatus(status)
+    setReorderHover(null)
+  }
+
+  function handleStatusZoneDrop(e: DragEvent, targetStatus: TaskStatus) {
+    e.preventDefault()
+    const id = e.dataTransfer.getData(DND_TASK_ID_TYPE).trim()
+    endNativeDrag()
+    if (!id) return
+    const task = tasks.find((t) => t.id === id)
+    if (task) void handleStatusChange(task, targetStatus)
+  }
+
+  function handleRowDragOver(e: DragEvent, targetTask: Task) {
+    if (!draggingTaskId || draggingTaskId === targetTask.id) return
+    const dragged = tasks.find((t) => t.id === draggingTaskId)
+    if (!dragged || dragged.status !== targetTask.status) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    setReorderHover({
+      taskId: targetTask.id,
+      place: inferDropPlace(e, e.currentTarget as HTMLElement),
+    })
+  }
+
+  function handleRowDragLeave(e: DragEvent) {
+    const rel = e.relatedTarget as Node | null
+    if (rel && (e.currentTarget as Node).contains(rel)) return
+    setReorderHover(null)
+  }
+
+  async function persistSortRank(task: Task, newRank: number) {
+    if (!token) return
+    if (Math.abs(task.sort_rank - newRank) < 1e-12) return
+    setOptimisticError(null)
+    const prevRank = task.sort_rank
+    setTasks((rows) =>
+      sortTasksForView(
+        rows.map((t) => (t.id === task.id ? { ...t, sort_rank: newRank } : t)),
+      ),
+    )
+    try {
+      await updateTaskApi(token, task.id, { sort_rank: newRank })
+      await load({ silent: true })
+    } catch (err) {
+      setTasks((rows) =>
+        sortTasksForView(
+          rows.map((t) => (t.id === task.id ? { ...t, sort_rank: prevRank } : t)),
+        ),
+      )
+      setOptimisticError(
+        err instanceof ApiError ? err.message : 'Could not reorder task. Reverted.',
+      )
+    }
+  }
+
+  function handleRowDrop(e: DragEvent, targetTask: Task) {
+    e.preventDefault()
+    e.stopPropagation()
+    const id = e.dataTransfer.getData(DND_TASK_ID_TYPE).trim()
+    const place =
+      reorderHover?.taskId === targetTask.id
+        ? reorderHover.place
+        : inferDropPlace(e, e.currentTarget as HTMLElement)
+    if (!id) {
+      endNativeDrag()
+      return
+    }
+    const dragged = tasks.find((t) => t.id === id)
+    endNativeDrag()
+    if (!dragged || dragged.id === targetTask.id) return
+    const newRank = computeReorderRank(tasks, id, targetTask.id, place)
+    if (newRank == null) return
+    if (Math.abs(newRank - dragged.sort_rank) < 1e-9) return
+    void persistSortRank(dragged, newRank)
   }
 
   function openNewTask() {
@@ -911,6 +1140,34 @@ export function ProjectDetailPage() {
       )}
 
       <TableWrap aria-busy={loading}>
+        {!loading && tasks.length > 0 ? (
+          <DragDropSection>
+            <DragDropHint id="task-dnd-hint">
+              Drag onto a status zone to change status, or onto another row with the same status to
+              reorder. You can still use the status menu or keyboard as usual.
+            </DragDropHint>
+            <StatusDropZones
+              role="group"
+              aria-labelledby="task-dnd-hint"
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setDragOverStatus(null)
+                }
+              }}
+            >
+              {STATUSES.map((s) => (
+                <StatusDropZone
+                  key={s}
+                  $active={dragOverStatus === s}
+                  onDragOver={(e) => handleStatusZoneDragOver(e, s)}
+                  onDrop={(e) => handleStatusZoneDrop(e, s)}
+                >
+                  Drop: {s.replace('_', ' ')}
+                </StatusDropZone>
+              ))}
+            </StatusDropZones>
+          </DragDropSection>
+        ) : null}
         <Table>
           <thead>
             <tr>
@@ -926,7 +1183,19 @@ export function ProjectDetailPage() {
               <TaskTableSkeletonRows rows={5} />
             ) : (
               tasks.map((t) => (
-                <tr key={t.id}>
+                <DraggableTaskRow
+                  key={t.id}
+                  draggable={Boolean(token) && !loading}
+                  $isDragging={draggingTaskId === t.id}
+                  $reorderLine={
+                    reorderHover?.taskId === t.id ? reorderHover.place : null
+                  }
+                  onDragStart={(e) => handleTaskRowDragStart(e, t.id)}
+                  onDragEnd={endNativeDrag}
+                  onDragOver={(e) => handleRowDragOver(e, t)}
+                  onDragLeave={handleRowDragLeave}
+                  onDrop={(e) => handleRowDrop(e, t)}
+                >
                   <Td>
                     <TitleCell>{t.title}</TitleCell>
                     {t.description ? <Muted>{t.description}</Muted> : null}
@@ -934,6 +1203,7 @@ export function ProjectDetailPage() {
                   <Td className="hide-sm">{t.priority}</Td>
                   <Td>
                     <StatusSelect
+                      draggable={false}
                       value={t.status}
                       onChange={(e) =>
                         handleStatusChange(t, e.target.value as TaskStatus)
@@ -949,11 +1219,16 @@ export function ProjectDetailPage() {
                   </Td>
                   <Td className="hide-sm">{t.due_date ?? '—'}</Td>
                   <Td>
-                    <Button type="button" $variant="ghost" onClick={() => openEditTask(t)}>
+                    <Button
+                      type="button"
+                      $variant="ghost"
+                      draggable={false}
+                      onClick={() => openEditTask(t)}
+                    >
                       Edit
                     </Button>
                   </Td>
-                </tr>
+                </DraggableTaskRow>
               ))
             )}
           </tbody>

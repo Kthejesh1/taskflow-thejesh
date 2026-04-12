@@ -38,6 +38,7 @@ export const seedTasks: Task[] = [
     created_at: ISO(),
     updated_at: ISO(),
     created_by: SEED_USER_ID,
+    sort_rank: 1000,
   },
   {
     id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
@@ -51,6 +52,7 @@ export const seedTasks: Task[] = [
     created_at: ISO(),
     updated_at: ISO(),
     created_by: SEED_USER_ID,
+    sort_rank: 1000,
   },
   {
     id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
@@ -64,5 +66,6 @@ export const seedTasks: Task[] = [
     created_at: ISO(),
     updated_at: ISO(),
     created_by: SEED_USER_ID,
+    sort_rank: 1000,
   },
 ]

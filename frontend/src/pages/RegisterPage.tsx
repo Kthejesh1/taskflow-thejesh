@@ -15,6 +15,7 @@ import { ThemeToggleButton } from '../libs/ui/ThemeToggleButton'
 import { Stack } from '../libs/layout/Stack'
 import { PageTitle, Subtitle } from '../libs/layout/PageTitle'
 import { validateRegister } from '../lib/validation'
+import { useAuth } from '../context/AuthContext'
 import { ApiError, registerApi } from '../api/apiService'
 
 const AuthCard = styled.div`
@@ -45,6 +46,7 @@ const FooterLink = styled.div`
 
 export function RegisterPage() {
   const navigate = useNavigate()
+  const { setSession } = useAuth()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -63,14 +65,9 @@ export function RegisterPage() {
     setFieldErrors({})
     setLoading(true)
     try {
-      await registerApi(name.trim(), email.trim(), password)
-      navigate('/login', {
-        replace: true,
-        state: {
-          registered: true,
-          email: email.trim().toLowerCase(),
-        },
-      })
+      const { token, user } = await registerApi(name.trim(), email.trim(), password)
+      setSession({ token, user })
+      navigate('/projects', { replace: true })
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.fields) setFieldErrors(err.fields)
