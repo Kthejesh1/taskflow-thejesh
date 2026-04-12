@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken'
 import { config } from '../config.js'
 import { HttpError, validationError } from '../errors.js'
 import { pool } from '../db/pool.js'
+import { sendSuccess } from '../util/apiResponse.js'
 
 function signToken(userId: string, email: string): string {
   return jwt.sign(
@@ -19,7 +20,6 @@ export async function register(
   next: NextFunction,
 ): Promise<void> {
   try {
-    console.log('======> green.register', req.body);
     const body = req.body as { name?: string; email?: string; password?: string }
     const fields: Record<string, string> = {}
     const name = (body.name ?? '').trim()
@@ -46,7 +46,7 @@ export async function register(
     )
     const user = ins.rows[0]
     const token = signToken(user.id, user.email)
-    res.status(201).json({
+    sendSuccess(res, 201, 'Registration successful', {
       token,
       user: { id: user.id, name: user.name, email: user.email },
     })
@@ -87,7 +87,7 @@ export async function login(
       throw new HttpError(401, 'unauthorized')
     }
     const token = signToken(user.id, user.email)
-    res.json({
+    sendSuccess(res, 200, 'Login successful', {
       token,
       user: { id: user.id, name: user.name, email: user.email },
     })

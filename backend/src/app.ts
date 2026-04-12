@@ -8,6 +8,7 @@ import { authRouter } from './routes/auth.js'
 import { projectsRouter } from './routes/projects.js'
 import { projectTasksRouter } from './routes/projectTasks.js'
 import { tasksRouter } from './routes/tasks.js'
+import { usersRouter } from './routes/users.js'
 import { requireAuth } from './middleware/auth.js'
 import { errorHandler } from './middleware/error.js'
 import { HttpError } from './errors.js'
@@ -43,6 +44,7 @@ export function createApp(logger: Logger): express.Application {
   )
   app.use('/projects', requireAuth, projectsRouter)
   app.use('/tasks', requireAuth, tasksRouter)
+  app.use('/users', requireAuth, usersRouter)
 
   app.use((_req, _res, next) => {
     next(new HttpError(404, 'not found'))

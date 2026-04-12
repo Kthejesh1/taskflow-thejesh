@@ -21,7 +21,8 @@ describe.skipIf(!hasDb)('HTTP API (integration)', () => {
       password: 'password123',
     })
     expect(login.status).toBe(200)
-    token = login.body.token as string
+    expect(login.body.success).toBe(true)
+    token = login.body.data.token as string
   })
 
   afterAll(async () => {
@@ -35,7 +36,8 @@ describe.skipIf(!hasDb)('HTTP API (integration)', () => {
       password: 'wrong',
     })
     expect(res.status).toBe(401)
-    expect(res.body.error).toBe('unauthorized')
+    expect(res.body.success).toBe(false)
+    expect(res.body.message).toBe('unauthorized')
   })
 
   it('GET /projects without token returns 401', async () => {
@@ -43,13 +45,25 @@ describe.skipIf(!hasDb)('HTTP API (integration)', () => {
     expect(res.status).toBe(401)
   })
 
+  it('GET /users returns users including seed user', async () => {
+    const res = await request(app)
+      .get('/users')
+      .set('Authorization', `Bearer ${token}`)
+    expect(res.status).toBe(200)
+    expect(res.body.success).toBe(true)
+    expect(Array.isArray(res.body.data.users)).toBe(true)
+    const emails = res.body.data.users.map((u: { email: string }) => u.email)
+    expect(emails).toContain('test@example.com')
+  })
+
   it('GET /projects returns seeded project for test user', async () => {
     const res = await request(app)
       .get('/projects')
       .set('Authorization', `Bearer ${token}`)
     expect(res.status).toBe(200)
-    expect(Array.isArray(res.body.projects)).toBe(true)
-    const ids = res.body.projects.map((p: { id: string }) => p.id)
+    expect(res.body.success).toBe(true)
+    expect(Array.isArray(res.body.data.projects)).toBe(true)
+    const ids = res.body.data.projects.map((p: { id: string }) => p.id)
     expect(ids).toContain(seedProjectId)
   })
 
@@ -59,9 +73,10 @@ describe.skipIf(!hasDb)('HTTP API (integration)', () => {
       .query({ status: 'todo' })
       .set('Authorization', `Bearer ${token}`)
     expect(res.status).toBe(200)
-    const ids = res.body.tasks.map((t: { id: string }) => t.id)
+    expect(res.body.success).toBe(true)
+    const ids = res.body.data.tasks.map((t: { id: string }) => t.id)
     expect(ids).toContain(seedTaskTodo)
-    expect(res.body.tasks.every((t: { status: string }) => t.status === 'todo')).toBe(
+    expect(res.body.data.tasks.every((t: { status: string }) => t.status === 'todo')).toBe(
       true,
     )
   })
@@ -73,7 +88,8 @@ describe.skipIf(!hasDb)('HTTP API (integration)', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ status: 'in_progress' })
     expect(res.status).toBe(200)
-    expect(res.body.status).toBe('in_progress')
+    expect(res.body.success).toBe(true)
+    expect(res.body.data.status).toBe('in_progress')
     await pool.query(
       `UPDATE tasks SET status = 'todo', updated_at = now() WHERE id = $1`,
       [seedTaskTodo],

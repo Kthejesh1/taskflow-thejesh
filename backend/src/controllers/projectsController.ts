@@ -10,6 +10,8 @@ import {
 import { toIsoTimestamp } from '../util/dates.js'
 import type { TaskRow } from '../mappers/task.js'
 import { mapTaskRow } from '../mappers/task.js'
+import { sendSuccess } from '../util/apiResponse.js'
+import { requireUuid } from '../util/requireUuid.js'
 
 export async function listProjects(
   req: Request,
@@ -32,7 +34,7 @@ export async function listProjects(
        ORDER BY p.created_at DESC`,
       [uid],
     )
-    res.json({
+    sendSuccess(res, 200, 'Projects fetched successfully', {
       projects: r.rows.map((p) => ({
         id: p.id,
         name: p.name,
@@ -87,7 +89,7 @@ export async function createProject(
       [nameTrimmed, description, uid],
     )
     const p = ins.rows[0]
-    res.status(201).json({
+    sendSuccess(res, 201, 'Project created successfully', {
       id: p.id,
       name: p.name,
       description: p.description,
@@ -107,6 +109,7 @@ export async function getProject(
   try {
     const uid = req.authUser!.id
     const projectId = req.params.id
+    requireUuid(projectId, 'id')
     const p = await getProjectRow(projectId)
     if (!p) {
       throw new HttpError(404, 'not found')
@@ -120,7 +123,7 @@ export async function getProject(
        FROM tasks WHERE project_id = $1 ORDER BY created_at ASC`,
       [projectId],
     )
-    res.json({
+    sendSuccess(res, 200, 'Project fetched successfully', {
       id: p.id,
       name: p.name,
       description: p.description,
@@ -141,6 +144,7 @@ export async function updateProject(
   try {
     const uid = req.authUser!.id
     const projectId = req.params.id
+    requireUuid(projectId, 'id')
     const p = await getProjectRow(projectId)
     if (!p) {
       throw new HttpError(404, 'not found')
@@ -186,7 +190,7 @@ export async function updateProject(
       vals.push(desc)
     }
     if (!updates.length) {
-      res.json({
+      sendSuccess(res, 200, 'Project updated successfully', {
         id: p.id,
         name: p.name,
         description: p.description,
@@ -207,7 +211,7 @@ export async function updateProject(
       vals,
     )
     const row = upd.rows[0]
-    res.json({
+    sendSuccess(res, 200, 'Project updated successfully', {
       id: row.id,
       name: row.name,
       description: row.description,
@@ -227,6 +231,7 @@ export async function deleteProject(
   try {
     const uid = req.authUser!.id
     const projectId = req.params.id
+    requireUuid(projectId, 'id')
     const p = await getProjectRow(projectId)
     if (!p) {
       throw new HttpError(404, 'not found')
@@ -235,7 +240,7 @@ export async function deleteProject(
       throw new HttpError(403, 'forbidden')
     }
     await pool.query('DELETE FROM projects WHERE id = $1', [projectId])
-    res.status(204).send()
+    sendSuccess(res, 200, 'Project deleted successfully', null)
   } catch (e) {
     next(e)
   }

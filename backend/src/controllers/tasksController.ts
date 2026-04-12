@@ -4,6 +4,9 @@ import { canAccessProject } from '../db/projectAccess.js'
 import { HttpError, validationError } from '../errors.js'
 import type { TaskRow } from '../mappers/task.js'
 import { mapTaskRow } from '../mappers/task.js'
+import { sendSuccess } from '../util/apiResponse.js'
+import { normalizeDueDateInput } from '../util/dueDateInput.js'
+import { requireUuid } from '../util/requireUuid.js'
 
 const STATUSES = new Set(['todo', 'in_progress', 'done'])
 const PRIORITIES = new Set(['low', 'medium', 'high'])
@@ -16,6 +19,7 @@ export async function updateTask(
   try {
     const uid = req.authUser!.id
     const taskId = req.params.id
+    requireUuid(taskId, 'id')
     const cur = await pool.query<
       TaskRow & {
         owner_id: string
@@ -54,6 +58,7 @@ export async function updateTask(
       fields.priority = 'invalid'
     }
     if (body.assignee_id != null && body.assignee_id !== '') {
+      requireUuid(body.assignee_id, 'assignee_id')
       const u = await pool.query('SELECT 1 FROM users WHERE id = $1', [body.assignee_id])
       if (!u.rowCount) {
         fields.assignee_id = 'invalid user'
@@ -91,7 +96,7 @@ export async function updateTask(
     }
     if (body.due_date !== undefined) {
       updates.push(`due_date = $${i++}`)
-      vals.push(body.due_date)
+      vals.push(normalizeDueDateInput(body.due_date))
     }
     if (!updates.length) {
       const full = await pool.query<TaskRow>(
@@ -100,7 +105,7 @@ export async function updateTask(
          FROM tasks WHERE id = $1`,
         [taskId],
       )
-      res.json(mapTaskRow(full.rows[0]))
+      sendSuccess(res, 200, 'Task updated successfully', mapTaskRow(full.rows[0]))
       return
     }
     updates.push(`updated_at = now()`)
@@ -112,7 +117,7 @@ export async function updateTask(
                  created_at, updated_at, created_by`,
       vals,
     )
-    res.json(mapTaskRow(upd.rows[0]))
+    sendSuccess(res, 200, 'Task updated successfully', mapTaskRow(upd.rows[0]))
   } catch (e) {
     next(e)
   }
@@ -126,6 +131,7 @@ export async function deleteTask(
   try {
     const uid = req.authUser!.id
     const taskId = req.params.id
+    requireUuid(taskId, 'id')
     const cur = await pool.query<{ project_id: string; created_by: string; owner_id: string }>(
       `SELECT t.project_id, t.created_by, p.owner_id
        FROM tasks t
@@ -143,7 +149,7 @@ export async function deleteTask(
       throw new HttpError(403, 'forbidden')
     }
     await pool.query('DELETE FROM tasks WHERE id = $1', [taskId])
-    res.status(204).send()
+    sendSuccess(res, 200, 'Task deleted successfully', null)
   } catch (e) {
     next(e)
   }

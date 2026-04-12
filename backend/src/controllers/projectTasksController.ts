@@ -4,6 +4,9 @@ import { canAccessProject, getProjectRow } from '../db/projectAccess.js'
 import { HttpError, validationError } from '../errors.js'
 import type { TaskRow } from '../mappers/task.js'
 import { mapTaskRow } from '../mappers/task.js'
+import { sendSuccess } from '../util/apiResponse.js'
+import { normalizeDueDateInput } from '../util/dueDateInput.js'
+import { requireUuid } from '../util/requireUuid.js'
 
 const STATUSES = new Set(['todo', 'in_progress', 'done'])
 const PRIORITIES = new Set(['low', 'medium', 'high'])
@@ -16,6 +19,7 @@ export async function listProjectTasks(
   try {
     const uid = req.authUser!.id
     const projectId = req.params.projectId
+    requireUuid(projectId, 'projectId')
     const p = await getProjectRow(projectId)
     if (!p) {
       throw new HttpError(404, 'not found')
@@ -25,6 +29,12 @@ export async function listProjectTasks(
     }
     const status = req.query.status as string | undefined
     const assignee = req.query.assignee as string | undefined
+    if (status != null && status !== '' && !STATUSES.has(status)) {
+      throw validationError({ status: 'invalid' })
+    }
+    if (assignee != null && assignee !== '') {
+      requireUuid(assignee, 'assignee')
+    }
     const params: unknown[] = [projectId]
     let sql = `SELECT id, title, description, status, priority, project_id, assignee_id, due_date,
                       created_at, updated_at, created_by
@@ -40,7 +50,9 @@ export async function listProjectTasks(
     }
     sql += ' ORDER BY created_at ASC'
     const r = await pool.query<TaskRow>(sql, params)
-    res.json({ tasks: r.rows.map(mapTaskRow) })
+    sendSuccess(res, 200, 'Tasks fetched successfully', {
+      tasks: r.rows.map(mapTaskRow),
+    })
   } catch (e) {
     next(e)
   }
@@ -54,6 +66,7 @@ export async function createProjectTask(
   try {
     const uid = req.authUser!.id
     const projectId = req.params.projectId
+    requireUuid(projectId, 'projectId')
     const p = await getProjectRow(projectId)
     if (!p) {
       throw new HttpError(404, 'not found')
@@ -85,12 +98,13 @@ export async function createProjectTask(
     let assigneeId: string | null = body.assignee_id ?? null
     if (assigneeId === '') assigneeId = null
     if (assigneeId != null) {
+      requireUuid(assigneeId, 'assignee_id')
       const u = await pool.query('SELECT 1 FROM users WHERE id = $1', [assigneeId])
       if (!u.rowCount) {
         throw validationError({ assignee_id: 'invalid user' })
       }
     }
-    const dueDate = body.due_date ?? null
+    const dueDate = normalizeDueDateInput(body.due_date)
     const ins = await pool.query<TaskRow>(
       `INSERT INTO tasks (
          title, description, status, priority, project_id, assignee_id, due_date, created_by
@@ -108,7 +122,7 @@ export async function createProjectTask(
         uid,
       ],
     )
-    res.status(201).json(mapTaskRow(ins.rows[0]))
+    sendSuccess(res, 201, 'Task created successfully', mapTaskRow(ins.rows[0]))
   } catch (e) {
     next(e)
   }
