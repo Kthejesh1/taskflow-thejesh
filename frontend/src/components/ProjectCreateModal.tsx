@@ -1,5 +1,5 @@
-/** Modal for new project: live name/description validation and duplicate-name check against current list. */
-import { useState } from 'react'
+/** Modal for creating a project or editing one (owner): shared validation and duplicate-name rules. */
+import { useEffect, useState } from 'react'
 import styled from 'styled-components'
 import { Modal } from '../libs/ui/Modal'
 import { Button } from '../libs/ui/Button'
@@ -14,7 +14,8 @@ import {
   isProjectNameCreateReady,
   validateProjectCreateForm,
 } from '../lib/validation'
-import { ApiError, createProjectApi } from '../api/apiService'
+import { ApiError, createProjectApi, updateProjectApi } from '../api/apiService'
+import type { Project } from '../mock/types'
 const CharCount = styled.p`
   margin: ${({ theme }) => `${theme.space.xs} 0 0`};
   font-size: 0.75rem;
@@ -78,7 +79,9 @@ type Props = {
   token: string
   /** Lowercased names of projects the user already has (for case-insensitive uniqueness). */
   existingNamesLowercase: Set<string>
-  onCreated: () => void
+  /** When set, modal PATCHes this project instead of creating. */
+  projectToEdit?: Project | null
+  onSaved: () => void
 }
 
 export function ProjectCreateModal({
@@ -86,13 +89,15 @@ export function ProjectCreateModal({
   onClose,
   token,
   existingNamesLowercase,
-  onCreated,
+  projectToEdit = null,
+  onSaved,
 }: Props) {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const isEdit = Boolean(projectToEdit)
 
   function reset() {
     setName('')
@@ -107,6 +112,20 @@ export function ProjectCreateModal({
       onClose()
     }
   }
+
+  useEffect(() => {
+    if (!open) return
+    if (projectToEdit) {
+      setName(projectToEdit.name)
+      setDescription(projectToEdit.description ?? '')
+    } else {
+      setName('')
+      setDescription('')
+    }
+    setFieldErrors({})
+    setError(null)
+    /* eslint-disable-next-line react-hooks/exhaustive-deps -- re-sync only when dialog opens or edited project id changes */
+  }, [open, projectToEdit?.id])
 
   function setDescriptionSingleLine(value: string) {
     const flat = value.replace(/[\r\n]+/g, ' ')
@@ -131,11 +150,18 @@ export function ProjectCreateModal({
     setFieldErrors({})
     setSaving(true)
     try {
-      await createProjectApi(token, {
-        name: name.trim(),
-        description: description.trim() || undefined,
-      })
-      onCreated()
+      if (projectToEdit) {
+        await updateProjectApi(token, projectToEdit.id, {
+          name: name.trim(),
+          description: description.trim() ? description.trim() : null,
+        })
+      } else {
+        await createProjectApi(token, {
+          name: name.trim(),
+          description: description.trim() || undefined,
+        })
+      }
+      onSaved()
       reset()
       onClose()
     } catch (e: unknown) {
@@ -147,7 +173,7 @@ export function ProjectCreateModal({
         }
         setError(apiErr.message)
       } else {
-        setError('Could not create project')
+        setError(isEdit ? 'Could not update project' : 'Could not create project')
       }
     } finally {
       setSaving(false)
@@ -158,7 +184,7 @@ export function ProjectCreateModal({
     <Modal
       open={open}
       onClose={handleClose}
-      title="New project"
+      title={isEdit ? 'Edit project' : 'New project'}
       size="lg"
       footer={
         <>
@@ -170,7 +196,7 @@ export function ProjectCreateModal({
             onClick={() => void handleSave()}
             disabled={saving || !canCreate}
           >
-            {saving ? 'Creating…' : 'Create'}
+            {saving ? (isEdit ? 'Saving…' : 'Creating…') : isEdit ? 'Save' : 'Create'}
           </Button>
         </>
       }

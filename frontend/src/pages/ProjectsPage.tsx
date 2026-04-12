@@ -8,9 +8,15 @@ import { ProjectCardSkeleton } from '../components/ProjectCardSkeleton'
 import { PageTitle } from '../libs/layout/PageTitle'
 import { Row } from '../libs/layout/Stack'
 import { useAuth } from '../context/AuthContext'
-import { ApiError, listProjectsApi } from '../api/apiService'
+import {
+  ApiError,
+  deleteProjectApi,
+  listProjectsApi,
+} from '../api/apiService'
 import type { Project } from '../mock/types'
+import { ProjectCardMenu } from '../components/ProjectCardMenu'
 import { ProjectCreateModal } from '../components/ProjectCreateModal'
+import { ProjectDeleteModal } from '../components/ProjectDeleteModal'
 import { PaginationBar } from '../libs/ui/PaginationBar'
 import {
   formatProjectCreatedAt,
@@ -40,7 +46,13 @@ const ProjectCard = styled(Card)`
   height: ${({ theme }) => theme.layout.projectCardMinHeight};
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
+  position: relative;
+  transition: box-shadow 0.15s ease;
+
+  &:hover {
+    box-shadow: ${({ theme }) => theme.shadow.md};
+  }
 `
 
 const ProjectCardLink = styled(Link)`
@@ -50,15 +62,10 @@ const ProjectCardLink = styled(Link)`
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  border-radius: ${({ theme }) => theme.radii.md};
-  transition: box-shadow 0.15s;
-
-  &:hover {
-    box-shadow: ${({ theme }) => theme.shadow.md};
-  }
 `
 
 const CardInner = styled(CardBody)`
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -68,6 +75,10 @@ const CardInner = styled(CardBody)`
   @media (min-width: ${({ theme }) => theme.breakpoints.md}) {
     padding: ${({ theme }) => theme.space.lg};
   }
+`
+
+const TitleRow = styled.div<{ $padForMenu?: boolean }>`
+  padding-right: ${({ $padForMenu, theme }) => ($padForMenu ? '2.75rem' : '0')};
 `
 
 const ProjectTitle = styled(CardTitle)`
@@ -150,6 +161,10 @@ export function ProjectsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
+  const [projectToEdit, setProjectToEdit] = useState<Project | null>(null)
+  const [projectToDelete, setProjectToDelete] = useState<Project | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [deletingProject, setDeletingProject] = useState(false)
   const [listTotal, setListTotal] = useState(0)
   /** Incremented when a new project is created so `load` runs even if `page`/`pageSize` are unchanged. */
   const [reloadNonce, setReloadNonce] = useState(0)
@@ -214,10 +229,32 @@ export function ProjectsPage() {
     void load()
   }, [load, reloadNonce])
 
-  const existingNamesLowercase = useMemo(
-    () => new Set(projects.map((p) => p.name.toLowerCase())),
-    [projects],
-  )
+  const existingNamesLowercase = useMemo(() => {
+    const s = new Set(projects.map((p) => p.name.toLowerCase()))
+    if (projectToEdit) {
+      s.delete(projectToEdit.name.toLowerCase())
+    }
+    return s
+  }, [projects, projectToEdit])
+
+  const projectModalOpen = createOpen || projectToEdit != null
+
+  async function handleConfirmDeleteProject() {
+    if (!token || !projectToDelete) return
+    setDeletingProject(true)
+    setDeleteError(null)
+    try {
+      await deleteProjectApi(token, projectToDelete.id)
+      setProjectToDelete(null)
+      setReloadNonce((n) => n + 1)
+    } catch (err) {
+      setDeleteError(
+        err instanceof ApiError ? err.message : 'Could not delete project',
+      )
+    } finally {
+      setDeletingProject(false)
+    }
+  }
 
   return (
     <>
@@ -225,7 +262,10 @@ export function ProjectsPage() {
         <PageTitle style={{ marginBottom: 0 }}>Projects</PageTitle>
         <Button
           type="button"
-          onClick={() => setCreateOpen(true)}
+          onClick={() => {
+            setProjectToEdit(null)
+            setCreateOpen(true)
+          }}
           disabled={loading}
         >
           New project
@@ -270,7 +310,10 @@ export function ProjectsPage() {
             <EmptyDesc>Create a project to start tracking tasks.</EmptyDesc>
             <Button
               type="button"
-              onClick={() => setCreateOpen(true)}
+              onClick={() => {
+                setProjectToEdit(null)
+                setCreateOpen(true)
+              }}
               style={{ marginTop: '1rem' }}
             >
               Create project
@@ -279,43 +322,80 @@ export function ProjectsPage() {
         </EmptyCard>
       ) : (
         <Grid>
-          {projects.map((p) => (
-            <ProjectCard key={p.id}>
-              <ProjectCardLink to={`/projects/${p.id}`}>
+          {projects.map((p) => {
+            const isOwner = Boolean(user && p.owner_id === user.id)
+            return (
+              <ProjectCard key={p.id}>
                 <CardInner>
-                  <ProjectTitle title={p.name}>{p.name}</ProjectTitle>
-                  {p.description ? (
-                    <Desc title={p.description}>{p.description}</Desc>
-                  ) : (
-                    <DescSpacer aria-hidden />
-                  )}
-                  <MetaRow>
-                    <span>{formatProjectCreatedAt(p.created_at)}</span>
-                    <span>
-                      {projectCreatedByLabel(
-                        p.owner_id,
-                        p.owner_name,
-                        user?.id ?? null,
-                      )}
-                    </span>
-                  </MetaRow>
+                  {isOwner ? (
+                    <ProjectCardMenu
+                      onEdit={() => {
+                        setCreateOpen(false)
+                        setProjectToEdit(p)
+                      }}
+                      onDelete={() => {
+                        setDeleteError(null)
+                        setProjectToDelete(p)
+                      }}
+                    />
+                  ) : null}
+                  <ProjectCardLink to={`/projects/${p.id}`}>
+                    <TitleRow $padForMenu={isOwner}>
+                      <ProjectTitle title={p.name}>{p.name}</ProjectTitle>
+                    </TitleRow>
+                    {p.description ? (
+                      <Desc title={p.description}>{p.description}</Desc>
+                    ) : (
+                      <DescSpacer aria-hidden />
+                    )}
+                    <MetaRow>
+                      <span>{formatProjectCreatedAt(p.created_at)}</span>
+                      <span>
+                        {projectCreatedByLabel(
+                          p.owner_id,
+                          p.owner_name,
+                          user?.id ?? null,
+                        )}
+                      </span>
+                    </MetaRow>
+                  </ProjectCardLink>
                 </CardInner>
-              </ProjectCardLink>
-            </ProjectCard>
-          ))}
+              </ProjectCard>
+            )
+          })}
         </Grid>
       )}
 
       {token && (
         <ProjectCreateModal
-          open={createOpen}
-          onClose={() => setCreateOpen(false)}
+          open={projectModalOpen}
+          onClose={() => {
+            setCreateOpen(false)
+            setProjectToEdit(null)
+          }}
           token={token}
           existingNamesLowercase={existingNamesLowercase}
-          onCreated={() => {
+          projectToEdit={projectToEdit}
+          onSaved={() => {
             mergeProjectsQuery({ page: '1' })
             setReloadNonce((n) => n + 1)
           }}
+        />
+      )}
+
+      {token && (
+        <ProjectDeleteModal
+          open={projectToDelete != null}
+          projectName={projectToDelete?.name ?? ''}
+          onClose={() => {
+            if (!deletingProject) {
+              setProjectToDelete(null)
+              setDeleteError(null)
+            }
+          }}
+          onConfirm={handleConfirmDeleteProject}
+          deleting={deletingProject}
+          error={deleteError}
         />
       )}
     </>

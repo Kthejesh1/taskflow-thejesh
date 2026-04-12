@@ -183,6 +183,25 @@ export async function createProjectApi(
   return apiRequest<Project>(API_URLS.PROJECT_CREATE, { token, body })
 }
 
+export async function updateProjectApi(
+  token: string,
+  projectId: string,
+  body: { name?: string; description?: string | null },
+): Promise<Project> {
+  return apiRequest<Project>(API_URLS.PROJECT_UPDATE, {
+    token,
+    pathParams: { id: projectId },
+    body,
+  })
+}
+
+export async function deleteProjectApi(token: string, projectId: string): Promise<void> {
+  await apiRequest<undefined>(API_URLS.PROJECT_DELETE, {
+    token,
+    pathParams: { id: projectId },
+  })
+}
+
 export type TaskListResponse = {
   tasks: Task[]
   total: number

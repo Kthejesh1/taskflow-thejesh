@@ -13,6 +13,7 @@ import { Row } from '../libs/layout/Stack'
 import { useAuth } from '../context/AuthContext'
 import {
   ApiError,
+  deleteTaskApi,
   getProjectApi,
   listProjectTasksApi,
   listUsersApi,
@@ -20,6 +21,7 @@ import {
 } from '../api/apiService'
 import type { Project, Task, TaskStatus } from '../mock/types'
 import type { UserPublic } from '../mock/types'
+import { TaskDeleteModal } from '../components/TaskDeleteModal'
 import { TaskFormModal } from '../components/TaskFormModal'
 import { PaginationBar } from '../libs/ui/PaginationBar'
 import {
@@ -34,6 +36,16 @@ import { mediaQuery } from '../libs/theme'
 
 const ALL = ''
 const TASK_ROWS_PER_PAGE_OPTIONS = [10, 20, 30] as const
+
+/** Matches API: project owner or task creator may DELETE /tasks/:id. */
+function userCanDeleteTask(
+  project: Project | null,
+  task: Task,
+  userId: string | undefined,
+): boolean {
+  if (!userId || !project) return false
+  return project.owner_id === userId || task.created_by === userId
+}
 const DEFAULT_TASK_ROWS_PER_PAGE = TASK_ROWS_PER_PAGE_OPTIONS[0]
 
 /** Native DnD payload (HTML5); keep in sync with drag handlers below. */
@@ -174,6 +186,35 @@ const Td = styled.td`
   border-bottom: ${({ theme }) => theme.borders.hairline} solid
     ${({ theme }) => theme.colors.border};
   vertical-align: middle;
+`
+
+const ActionsTh = styled(Th)`
+  text-align: right;
+`
+
+const ActionsTd = styled(Td)`
+  text-align: right;
+  white-space: nowrap;
+`
+
+const TaskActions = styled.div`
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: ${({ theme }) => theme.space.xs};
+  flex-wrap: wrap;
+`
+
+const DeleteTaskBtn = styled(Button).attrs(() => ({
+  $variant: 'ghost' as const,
+  type: 'button' as const,
+}))`
+  color: ${({ theme }) => theme.colors.danger};
+
+  &:hover:not(:disabled) {
+    color: ${({ theme }) => theme.colors.danger};
+    background: ${({ theme }) => theme.colors.bg};
+  }
 `
 
 const TitleCell = styled.div`
@@ -517,6 +558,9 @@ export function ProjectDetailPage() {
   const [error, setError] = useState<string | null>(null)
   const [taskModalOpen, setTaskModalOpen] = useState(false)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
+  const [taskToDelete, setTaskToDelete] = useState<Task | null>(null)
+  const [deleteTaskError, setDeleteTaskError] = useState<string | null>(null)
+  const [deletingTask, setDeletingTask] = useState(false)
   const [optimisticError, setOptimisticError] = useState<string | null>(null)
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
@@ -822,6 +866,27 @@ export function ProjectDetailPage() {
   function openEditTask(t: Task) {
     setEditingTask(t)
     setTaskModalOpen(true)
+  }
+
+  async function handleConfirmDeleteTask() {
+    if (!token || !taskToDelete) return
+    setDeletingTask(true)
+    setDeleteTaskError(null)
+    try {
+      await deleteTaskApi(token, taskToDelete.id)
+      if (editingTask?.id === taskToDelete.id) {
+        setTaskModalOpen(false)
+        setEditingTask(null)
+      }
+      setTaskToDelete(null)
+      await load({ silent: true })
+    } catch (err) {
+      setDeleteTaskError(
+        err instanceof ApiError ? err.message : 'Could not delete task',
+      )
+    } finally {
+      setDeletingTask(false)
+    }
   }
 
   if (!projectId) {
@@ -1175,7 +1240,7 @@ export function ProjectDetailPage() {
               <Th className="hide-sm">Priority</Th>
               <Th>Status</Th>
               <Th className="hide-sm">Due</Th>
-              <Th />
+              <ActionsTh>Actions</ActionsTh>
             </tr>
           </thead>
           <tbody>
@@ -1218,16 +1283,30 @@ export function ProjectDetailPage() {
                     </StatusSelect>
                   </Td>
                   <Td className="hide-sm">{t.due_date ?? '—'}</Td>
-                  <Td>
-                    <Button
-                      type="button"
-                      $variant="ghost"
-                      draggable={false}
-                      onClick={() => openEditTask(t)}
-                    >
-                      Edit
-                    </Button>
-                  </Td>
+                  <ActionsTd>
+                    <TaskActions>
+                      <Button
+                        type="button"
+                        $variant="ghost"
+                        draggable={false}
+                        onClick={() => openEditTask(t)}
+                      >
+                        Edit
+                      </Button>
+                      {userCanDeleteTask(project, t, user?.id) ? (
+                        <DeleteTaskBtn
+                          draggable={false}
+                          aria-label={`Delete task ${t.title}`}
+                          onClick={() => {
+                            setDeleteTaskError(null)
+                            setTaskToDelete(t)
+                          }}
+                        >
+                          Delete
+                        </DeleteTaskBtn>
+                      ) : null}
+                    </TaskActions>
+                  </ActionsTd>
                 </DraggableTaskRow>
               ))
             )}
@@ -1244,15 +1323,30 @@ export function ProjectDetailPage() {
       )}
 
       {token && projectId && (
-        <TaskFormModal
-          open={taskModalOpen}
-          onClose={() => setTaskModalOpen(false)}
-          token={token}
-          projectId={projectId}
-          task={editingTask}
-          users={users}
-          onSaved={() => void load({ silent: true })}
-        />
+        <>
+          <TaskDeleteModal
+            open={taskToDelete != null}
+            taskTitle={taskToDelete?.title ?? ''}
+            onClose={() => {
+              if (!deletingTask) {
+                setTaskToDelete(null)
+                setDeleteTaskError(null)
+              }
+            }}
+            onConfirm={handleConfirmDeleteTask}
+            deleting={deletingTask}
+            error={deleteTaskError}
+          />
+          <TaskFormModal
+            open={taskModalOpen}
+            onClose={() => setTaskModalOpen(false)}
+            token={token}
+            projectId={projectId}
+            task={editingTask}
+            users={users}
+            onSaved={() => void load({ silent: true })}
+          />
+        </>
       )}
     </>
   )

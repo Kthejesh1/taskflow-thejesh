@@ -39,7 +39,7 @@ export function TaskTableSkeletonRows({ rows = 5 }: Props) {
             <SkeletonBar $height="0.75rem" $width="4.5rem" />
           </Td>
           <Td>
-            <SkeletonBar $height="2rem" $width="3.25rem" />
+            <SkeletonBar $height="2rem" $width="min(8rem, 100%)" />
           </Td>
         </tr>
       ))}
