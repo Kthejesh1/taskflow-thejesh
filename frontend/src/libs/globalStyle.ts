@@ -9,13 +9,19 @@ export const GlobalStyle = createGlobalStyle`
 
   html {
     height: 100%;
+    font-size: 100%;
+    color-scheme: light;
+  }
+
+  html[data-theme='dark'] {
+    color-scheme: dark;
   }
 
   body {
     margin: 0;
     min-height: 100%;
     font-family: ${({ theme }) => theme.font.sans};
-    font-size: 16px;
+    font-size: 100%;
     line-height: 1.5;
     color: ${({ theme }) => theme.colors.text};
     background: ${({ theme }) => theme.colors.bg};

@@ -1,3 +1,7 @@
+/**
+ * In-memory mock API: same response shapes as the real backend (envelopes, pagination, field errors).
+ * Used when the client talks to the mock layer instead of `REACT_APP_API_URL`.
+ */
 import type {
   AuthResponse,
   Project,
@@ -54,6 +58,11 @@ function requireAuth(token: string | null | undefined): string {
   return uid
 }
 
+function projectWithOwnerName(p: Project): Project {
+  const u = store.listUsers().find((x) => x.id === p.owner_id)
+  return { ...p, owner_name: u?.name ?? 'Unknown' }
+}
+
 function userCanAccessProject(userId: string, projectId: string): boolean {
   const p = store.getProject(projectId)
   if (!p) return false
@@ -88,9 +97,9 @@ export async function register(
 ): Promise<AuthResponse> {
   await delay()
   const fields: Record<string, string> = {}
-  if (!name.trim()) fields.name = 'is required'
-  if (!email.trim()) fields.email = 'is required'
-  if (!password) fields.password = 'is required'
+  if (!name.trim()) fields.name = 'Name is required'
+  if (!email.trim()) fields.email = 'Email is required'
+  if (!password) fields.password = 'Password is required'
   if (Object.keys(fields).length) {
     throw new MockApiError('validation failed', 400, fields)
   }
@@ -112,7 +121,17 @@ export async function register(
   return { token, user: toPublic(user) }
 }
 
-export async function listProjects(token: string): Promise<{ projects: Project[] }> {
+export type PaginatedProjects = {
+  projects: Project[]
+  total: number
+  page: number
+  limit: number
+}
+
+export async function listProjects(
+  token: string,
+  opts?: { page?: number; limit?: number },
+): Promise<PaginatedProjects> {
   await delay()
   const uid = requireAuth(token)
   const all = store.listProjects()
@@ -123,7 +142,19 @@ export async function listProjects(token: string): Promise<{ projects: Project[]
       .some((t) => t.project_id === p.id && t.assignee_id === uid)
   })
   visible.sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
-  return { projects: visible }
+  const withOwners = visible.map(projectWithOwnerName)
+  const limit = Math.min(50, Math.max(1, opts?.limit ?? 10))
+  const requestedPage = Math.max(1, opts?.page ?? 1)
+  const total = withOwners.length
+  const totalPages = total <= 0 ? 1 : Math.ceil(total / limit)
+  const page = Math.min(requestedPage, Math.max(1, totalPages))
+  const offset = (page - 1) * limit
+  return {
+    projects: withOwners.slice(offset, offset + limit),
+    total,
+    page,
+    limit,
+  }
 }
 
 function projectNameDuplicateForOwner(
@@ -169,13 +200,10 @@ export async function createProject(
     created_at: new Date().toISOString(),
   }
   store.addProject(p)
-  return p
+  return projectWithOwnerName(p)
 }
 
-export async function getProject(
-  token: string,
-  projectId: string,
-): Promise<Project & { tasks: Task[] }> {
+export async function getProject(token: string, projectId: string): Promise<Project> {
   await delay()
   const uid = requireAuth(token)
   const p = store.getProject(projectId)
@@ -183,10 +211,7 @@ export async function getProject(
   if (!userCanAccessProject(uid, projectId)) {
     throw new MockApiError('forbidden', 403)
   }
-  const projectTasks = store
-    .listTasks()
-    .filter((t) => t.project_id === projectId)
-  return { ...p, tasks: projectTasks }
+  return projectWithOwnerName(p)
 }
 
 export async function updateProject(
@@ -230,7 +255,7 @@ export async function updateProject(
       : {}),
   })
   if (!next) throw new MockApiError('not found', 404)
-  return next
+  return projectWithOwnerName(next)
 }
 
 export async function deleteProject(token: string, projectId: string): Promise<void> {
@@ -242,11 +267,19 @@ export async function deleteProject(token: string, projectId: string): Promise<v
   store.deleteProject(projectId)
 }
 
+export type TaskListResponse = {
+  tasks: Task[]
+  total: number
+  page: number
+  limit: number
+  status_counts: Record<TaskStatus, number>
+}
+
 export async function listTasks(
   token: string,
   projectId: string,
-  query?: { status?: TaskStatus; assignee?: string },
-): Promise<{ tasks: Task[] }> {
+  query?: { status?: TaskStatus; assignee?: string; page?: number; limit?: number },
+): Promise<TaskListResponse> {
   await delay()
   const uid = requireAuth(token)
   const p = store.getProject(projectId)
@@ -257,7 +290,35 @@ export async function listTasks(
   let list = store.listTasks().filter((t) => t.project_id === projectId)
   if (query?.status) list = list.filter((t) => t.status === query.status)
   if (query?.assignee) list = list.filter((t) => t.assignee_id === query.assignee)
-  return { tasks: list }
+  list.sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
+
+  let countBase = store.listTasks().filter((t) => t.project_id === projectId)
+  if (query?.assignee) {
+    countBase = countBase.filter((t) => t.assignee_id === query.assignee)
+  }
+  const status_counts: Record<TaskStatus, number> = {
+    todo: 0,
+    in_progress: 0,
+    done: 0,
+  }
+  for (const t of countBase) {
+    status_counts[t.status] += 1
+  }
+
+  const limit = Math.min(50, Math.max(1, query?.limit ?? 10))
+  const requestedPage = Math.max(1, query?.page ?? 1)
+  const total = list.length
+  const totalPages = total <= 0 ? 1 : Math.ceil(total / limit)
+  const page = Math.min(requestedPage, Math.max(1, totalPages))
+  const offset = (page - 1) * limit
+
+  return {
+    tasks: list.slice(offset, offset + limit),
+    total,
+    page,
+    limit,
+    status_counts,
+  }
 }
 
 export async function createTask(
@@ -280,7 +341,7 @@ export async function createTask(
     throw new MockApiError('forbidden', 403)
   }
   const fields: Record<string, string> = {}
-  if (!body.title?.trim()) fields.title = 'is required'
+  if (!body.title?.trim()) fields.title = 'Title is required'
   if (Object.keys(fields).length) {
     throw new MockApiError('validation failed', 400, fields)
   }

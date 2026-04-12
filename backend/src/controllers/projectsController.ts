@@ -8,11 +8,21 @@ import {
   PROJECT_NAME_DUPLICATE_MSG,
 } from '../validation/project.js'
 import { toIsoTimestamp } from '../util/dates.js'
-import type { TaskRow } from '../mappers/task.js'
-import { mapTaskRow } from '../mappers/task.js'
 import { sendSuccess } from '../util/apiResponse.js'
+import { clampPageAndOffset, parsePaginationQuery } from '../util/pagination.js'
 import { requireUuid } from '../util/requireUuid.js'
 
+async function ownerDisplayName(ownerId: string): Promise<string> {
+  const r = await pool.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [
+    ownerId,
+  ])
+  return r.rows[0]?.name ?? 'Unknown'
+}
+
+const PROJECT_LIST_DEFAULT_LIMIT = 10
+const PROJECT_LIST_MAX_LIMIT = 50
+
+/** Paginated projects visible to the user (owner or assignee on any task in the project). */
 export async function listProjects(
   req: Request,
   res: Response,
@@ -20,19 +30,48 @@ export async function listProjects(
 ): Promise<void> {
   try {
     const uid = req.authUser!.id
+    const { requestedPage, limit } = parsePaginationQuery(
+      req.query.page,
+      req.query.limit,
+      PROJECT_LIST_DEFAULT_LIMIT,
+      PROJECT_LIST_MAX_LIMIT,
+    )
+
+    const countR = await pool.query<{ n: string }>(
+      `SELECT COUNT(*)::text AS n FROM (
+         SELECT DISTINCT p.id
+         FROM projects p
+         LEFT JOIN tasks t ON t.project_id = p.id
+         WHERE p.owner_id = $1 OR t.assignee_id = $1
+       ) x`,
+      [uid],
+    )
+    const total = parseInt(countR.rows[0]?.n ?? '0', 10) || 0
+    const { page, offset } = clampPageAndOffset(requestedPage, total, limit)
+
     const r = await pool.query<{
       id: string
       name: string
       description: string | null
       owner_id: string
       created_at: Date
+      owner_name: string
     }>(
-      `SELECT DISTINCT p.id, p.name, p.description, p.owner_id, p.created_at
-       FROM projects p
-       LEFT JOIN tasks t ON t.project_id = p.id
-       WHERE p.owner_id = $1 OR t.assignee_id = $1
+      `WITH visible_ids AS (
+         SELECT DISTINCT p.id, p.created_at
+         FROM projects p
+         LEFT JOIN tasks t ON t.project_id = p.id
+         WHERE p.owner_id = $1 OR t.assignee_id = $1
+       ),
+       page_ids AS (
+         SELECT id FROM visible_ids ORDER BY created_at DESC LIMIT $2 OFFSET $3
+       )
+       SELECT p.id, p.name, p.description, p.owner_id, p.created_at, u.name AS owner_name
+       FROM page_ids o
+       JOIN projects p ON p.id = o.id
+       JOIN users u ON u.id = p.owner_id
        ORDER BY p.created_at DESC`,
-      [uid],
+      [uid, limit, offset],
     )
     sendSuccess(res, 200, 'Projects fetched successfully', {
       projects: r.rows.map((p) => ({
@@ -41,7 +80,11 @@ export async function listProjects(
         description: p.description,
         owner_id: p.owner_id,
         created_at: toIsoTimestamp(p.created_at),
+        owner_name: p.owner_name,
       })),
+      total,
+      page,
+      limit,
     })
   } catch (e) {
     next(e)
@@ -89,12 +132,14 @@ export async function createProject(
       [nameTrimmed, description, uid],
     )
     const p = ins.rows[0]
+    const owner_name = await ownerDisplayName(uid)
     sendSuccess(res, 201, 'Project created successfully', {
       id: p.id,
       name: p.name,
       description: p.description,
       owner_id: p.owner_id,
       created_at: toIsoTimestamp(p.created_at),
+      owner_name,
     })
   } catch (e) {
     next(e)
@@ -117,19 +162,14 @@ export async function getProject(
     if (!(await canAccessProject(uid, projectId))) {
       throw new HttpError(403, 'forbidden')
     }
-    const tasksR = await pool.query<TaskRow>(
-      `SELECT id, title, description, status, priority, project_id, assignee_id, due_date,
-              created_at, updated_at, created_by
-       FROM tasks WHERE project_id = $1 ORDER BY created_at ASC`,
-      [projectId],
-    )
+    const owner_name = await ownerDisplayName(p.owner_id)
     sendSuccess(res, 200, 'Project fetched successfully', {
       id: p.id,
       name: p.name,
       description: p.description,
       owner_id: p.owner_id,
       created_at: toIsoTimestamp(p.created_at),
-      tasks: tasksR.rows.map(mapTaskRow),
+      owner_name,
     })
   } catch (e) {
     next(e)
@@ -190,12 +230,14 @@ export async function updateProject(
       vals.push(desc)
     }
     if (!updates.length) {
+      const owner_name = await ownerDisplayName(p.owner_id)
       sendSuccess(res, 200, 'Project updated successfully', {
         id: p.id,
         name: p.name,
         description: p.description,
         owner_id: p.owner_id,
         created_at: toIsoTimestamp(p.created_at),
+        owner_name,
       })
       return
     }
@@ -211,12 +253,14 @@ export async function updateProject(
       vals,
     )
     const row = upd.rows[0]
+    const owner_name = await ownerDisplayName(row.owner_id)
     sendSuccess(res, 200, 'Project updated successfully', {
       id: row.id,
       name: row.name,
       description: row.description,
       owner_id: row.owner_id,
       created_at: toIsoTimestamp(row.created_at),
+      owner_name,
     })
   } catch (e) {
     next(e)

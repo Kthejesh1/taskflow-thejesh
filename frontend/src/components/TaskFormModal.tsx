@@ -1,17 +1,28 @@
+/**
+ * Create/edit task form. Uses `SidePanel` (full-height drawer) for layout; validation matches project rules.
+ */
 import { useEffect, useState } from 'react'
-import { Modal } from '../libs/ui/Modal'
+import styled from 'styled-components'
+import { SidePanel } from '../libs/ui/SidePanel'
 import { Button } from '../libs/ui/Button'
-import { FieldGroup, FieldError, Input, Label } from '../libs/ui/Input'
+import { FieldGroup, FieldError, Input, Label, RequiredMark } from '../libs/ui/Input'
 import { TextArea } from '../libs/ui/TextArea'
 import { Select } from '../libs/ui/Select'
 import { Alert } from '../libs/ui/Alert'
-import { validateTaskTitle } from '../lib/validation'
 import {
-  createTask,
-  deleteTask,
-  MockApiError,
-  updateTask,
-} from '../mock/mockApi'
+  PROJECT_DESCRIPTION_MAX_LEN,
+  getProjectDescriptionLiveIssue,
+  getTaskTitleLiveIssue,
+  isTaskTitleSaveReady,
+  TASK_TITLE_MAX_LEN,
+  validateTaskForm,
+} from '../lib/validation'
+import {
+  ApiError,
+  createTaskApi,
+  deleteTaskApi,
+  updateTaskApi,
+} from '../api/apiService'
 import type { Task, TaskPriority, TaskStatus, UserPublic } from '../mock/types'
 
 type Props = {
@@ -26,6 +37,61 @@ type Props = {
 
 const STATUSES: TaskStatus[] = ['todo', 'in_progress', 'done']
 const PRIORITIES: TaskPriority[] = ['low', 'medium', 'high']
+
+const CharCount = styled.p`
+  margin: ${({ theme }) => `${theme.space.xs} 0 0`};
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: ${({ theme }) => theme.colors.textMuted};
+  text-align: right;
+`
+
+const DescriptionField = styled(TextArea)`
+  min-height: 6.5rem;
+  line-height: 1.5;
+  resize: vertical;
+`
+
+const TitleFieldBlock = styled.div`
+  position: relative;
+  margin-bottom: ${({ theme }) => theme.space.md};
+  padding-bottom: 0.5rem;
+`
+
+const TitleErrorSlot = styled.div`
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1rem;
+  height: 1.5rem;
+  display: flex;
+  align-items: flex-start;
+  overflow-y: auto;
+`
+
+const TitleFieldError = styled(FieldError)`
+  margin-top: 0;
+`
+
+const DescFieldBlock = styled.div`
+  position: relative;
+  padding-bottom: 0.5rem;
+`
+
+const DescErrorSlot = styled.div`
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1rem;
+  height: 1.5rem;
+  display: flex;
+  align-items: flex-start;
+  overflow-y: auto;
+`
+
+const DescFieldError = styled(FieldError)`
+  margin-top: 0;
+`
 
 export function TaskFormModal({
   open,
@@ -71,9 +137,20 @@ export function TaskFormModal({
     if (!loading) onClose()
   }
 
+  function setDescriptionSingleLine(value: string) {
+    const flat = value.replace(/[\r\n]+/g, ' ')
+    setDescription(flat.slice(0, PROJECT_DESCRIPTION_MAX_LEN))
+  }
+
+  const liveTitleIssue = getTaskTitleLiveIssue(title)
+  const titleErrorMessage = liveTitleIssue ?? fieldErrors.title ?? null
+  const liveDescIssue = getProjectDescriptionLiveIssue(description)
+  const descErrorMessage = liveDescIssue ?? fieldErrors.description ?? null
+  const canSave = isTaskTitleSaveReady(title)
+
   async function handleSave() {
     setError(null)
-    const v = validateTaskTitle(title)
+    const v = validateTaskForm(title, description)
     if (v) {
       setFieldErrors(v)
       return
@@ -82,7 +159,7 @@ export function TaskFormModal({
     setLoading(true)
     try {
       if (task) {
-        await updateTask(token, task.id, {
+        await updateTaskApi(token, task.id, {
           title: title.trim(),
           description: description.trim() || null,
           status,
@@ -91,7 +168,7 @@ export function TaskFormModal({
           due_date: dueDate || null,
         })
       } else {
-        await createTask(token, projectId, {
+        await createTaskApi(token, projectId, {
           title: title.trim(),
           description: description.trim() || undefined,
           status,
@@ -103,7 +180,7 @@ export function TaskFormModal({
       onSaved()
       onClose()
     } catch (err) {
-      if (err instanceof MockApiError) {
+      if (err instanceof ApiError) {
         if (err.fields) setFieldErrors(err.fields)
         setError(err.message)
       } else {
@@ -120,22 +197,25 @@ export function TaskFormModal({
     setLoading(true)
     setError(null)
     try {
-      await deleteTask(token, task.id)
+      await deleteTaskApi(token, task.id)
       onSaved()
       onClose()
     } catch (err) {
-      if (err instanceof MockApiError) {
+      if (err instanceof ApiError) {
         setError(err.message)
       } else {
-        setError('Could not delete')
+        setError('Could not delete task')
       }
     } finally {
       setLoading(false)
     }
   }
 
+  const showTitleError =
+    titleErrorMessage && (title.trim().length > 0 || Boolean(fieldErrors.title))
+
   return (
-    <Modal
+    <SidePanel
       open={open}
       onClose={handleClose}
       title={task ? 'Edit task' : 'New task'}
@@ -156,34 +236,92 @@ export function TaskFormModal({
           <Button type="button" $variant="secondary" onClick={handleClose} disabled={loading}>
             Cancel
           </Button>
-          <Button type="button" onClick={() => void handleSave()} disabled={loading}>
+          <Button
+            type="button"
+            onClick={() => void handleSave()}
+            disabled={loading || !canSave}
+          >
             {loading ? 'Saving…' : 'Save'}
           </Button>
         </>
       }
     >
       {error && (
-        <Alert $tone="error" style={{ marginBottom: 16 }}>
+        <Alert $tone="error" style={{ marginBottom: '1rem' }}>
           {error}
         </Alert>
       )}
-      <FieldGroup>
-        <Label htmlFor="task-title">Title</Label>
+      <TitleFieldBlock>
+        <Label htmlFor="task-title">
+          Title
+          <RequiredMark aria-hidden>*</RequiredMark>
+        </Label>
         <Input
           id="task-title"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          placeholder="e.g. Draft release notes"
+          maxLength={TASK_TITLE_MAX_LEN}
+          onChange={(e) => {
+            setTitle(e.target.value)
+            setFieldErrors((prev) => {
+              if (!prev.title) return prev
+              const next = { ...prev }
+              delete next.title
+              return next
+            })
+          }}
+          aria-invalid={Boolean(showTitleError)}
+          aria-describedby={
+            showTitleError ? 'task-title-error' : undefined
+          }
         />
-        {fieldErrors.title && <FieldError>{fieldErrors.title}</FieldError>}
-      </FieldGroup>
+        <TitleErrorSlot>
+          {showTitleError && (
+            <TitleFieldError id="task-title-error" role="alert">
+              {titleErrorMessage}
+            </TitleFieldError>
+          )}
+        </TitleErrorSlot>
+      </TitleFieldBlock>
       <FieldGroup>
-        <Label htmlFor="task-desc">Description</Label>
-        <TextArea
-          id="task-desc"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          rows={3}
-        />
+        <Label htmlFor="task-desc">Description (optional)</Label>
+        <DescFieldBlock>
+          <DescriptionField
+            id="task-desc"
+            value={description}
+            placeholder="Add context or acceptance criteria (optional)"
+            onChange={(e) => {
+              setDescriptionSingleLine(e.target.value)
+              setFieldErrors((prev) => {
+                if (!prev.description) return prev
+                const next = { ...prev }
+                delete next.description
+                return next
+              })
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.preventDefault()
+            }}
+            maxLength={PROJECT_DESCRIPTION_MAX_LEN}
+            rows={4}
+            aria-invalid={Boolean(descErrorMessage)}
+            aria-describedby={
+              [descErrorMessage ? 'task-desc-error' : '', 'task-desc-count']
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
+          />
+          <DescErrorSlot>
+            {descErrorMessage && (
+              <DescFieldError id="task-desc-error" role="alert">
+                {descErrorMessage}
+              </DescFieldError>
+            )}
+          </DescErrorSlot>
+        </DescFieldBlock>
+        <CharCount id="task-desc-count" aria-live="polite">
+          {description.length} / {PROJECT_DESCRIPTION_MAX_LEN} characters
+        </CharCount>
       </FieldGroup>
       <FieldGroup>
         <Label htmlFor="task-status">Status</Label>
@@ -237,6 +375,6 @@ export function TaskFormModal({
           onChange={(e) => setDueDate(e.target.value)}
         />
       </FieldGroup>
-    </Modal>
+    </SidePanel>
   )
 }

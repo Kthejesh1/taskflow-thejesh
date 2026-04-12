@@ -16,6 +16,8 @@ export interface Project {
   description: string | null
   owner_id: string
   created_at: string
+  /** Owner display name; returned by list/create/get/update project APIs. */
+  owner_name?: string
 }
 
 export interface Task {

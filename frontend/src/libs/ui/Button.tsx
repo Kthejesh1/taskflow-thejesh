@@ -43,11 +43,11 @@ export const Button = styled.button<{ $variant?: Variant; $fullWidth?: boolean }
   justify-content: center;
   gap: ${({ theme }) => theme.space.sm};
   padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
-  min-height: 40px;
+  min-height: 2.5rem;
   font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.2;
-  border: 1px solid transparent;
+  border: ${({ theme }) => theme.borders.hairline} solid transparent;
   border-radius: ${({ theme }) => theme.radii.sm};
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s;

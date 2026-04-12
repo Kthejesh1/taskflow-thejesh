@@ -9,6 +9,7 @@ type JwtPayload = {
   sub?: string
 }
 
+/** Bearer JWT → `req.authUser`. Invalid/missing token becomes 401 via `HttpError`. */
 export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
   const h = req.headers.authorization
   if (!h?.startsWith('Bearer ')) {

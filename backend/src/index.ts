@@ -7,6 +7,7 @@ import { createRootLogger } from './logging/logger.js'
 
 const logger = createRootLogger()
 
+/** Boot: migrate DB, listen, then drain the pool on SIGTERM/SIGINT. */
 async function main(): Promise<void> {
   await runMigrationsUp()
   const app = createApp(logger)

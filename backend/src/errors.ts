@@ -1,3 +1,4 @@
+/** Typed HTTP failure for handlers; optional `fields` triggers validation-shaped JSON in the error middleware. */
 export class HttpError extends Error {
   status: number
   fields?: Record<string, string>

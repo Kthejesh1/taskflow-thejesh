@@ -14,7 +14,7 @@ export const PROJECT_DESCRIPTION_MAX_MSG = 'Max characters limit reached.'
 
 export function getProjectNameValidationError(nameTrimmed: string): string | null {
   if (!nameTrimmed) {
-    return 'Required'
+    return 'Name is required'
   }
   if (nameTrimmed.length > PROJECT_NAME_MAX_LEN) {
     return `Max ${PROJECT_NAME_MAX_LEN} characters.`

@@ -29,7 +29,7 @@ const isProd = nodeEnv === 'production'
 export const config = {
   nodeEnv,
   isProd,
-  port: parseInt(process.env.PORT ?? process.env.API_PORT ?? '4000', 10),
+  port: parseInt(process.env.PORT ?? process.env.API_PORT ?? '4001', 10),
   databaseUrl: required('DATABASE_URL', process.env.DATABASE_URL),
   jwtSecret: isProd
     ? required('JWT_SECRET', process.env.JWT_SECRET)

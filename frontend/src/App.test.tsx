@@ -1,17 +1,16 @@
 import type { ReactNode } from 'react'
 import { render, screen } from '@testing-library/react'
 import { BrowserRouter } from 'react-router-dom'
-import { ThemeProvider } from 'styled-components'
-import { theme } from './libs/theme'
 import { GlobalStyle } from './libs/globalStyle'
+import { ThemeModeProvider } from './context/ThemeModeContext'
 import App from './App'
 
 function Wrapper({ children }: { children: ReactNode }) {
   return (
-    <ThemeProvider theme={theme}>
+    <ThemeModeProvider>
       <GlobalStyle />
       <BrowserRouter>{children}</BrowserRouter>
-    </ThemeProvider>
+    </ThemeModeProvider>
   )
 }
 

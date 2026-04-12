@@ -1,16 +1,8 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react'
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import type { UserPublic } from '../mock/types'
 import { clearAuth, loadAuth, saveAuth, type StoredAuth } from '../lib/storage'
-import { revokeSession, syncAuthSession } from '../mock/mockApi'
 
+/** Global session: JWT + user profile, persisted via `lib/storage` (first-party cookie). */
 interface AuthContextValue {
   token: string | null
   user: UserPublic | null
@@ -25,13 +17,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(initial?.token ?? null)
   const [user, setUser] = useState<UserPublic | null>(initial?.user ?? null)
 
-  useEffect(() => {
-    const s = loadAuth()
-    if (s?.token && s?.user?.id) {
-      syncAuthSession(s.token, s.user.id)
-    }
-  }, [])
-
   const setSession = useCallback((s: StoredAuth) => {
     saveAuth(s)
     setToken(s.token)
@@ -39,11 +24,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const logout = useCallback(() => {
-    if (token) revokeSession(token)
     clearAuth()
     setToken(null)
     setUser(null)
-  }, [token])
+  }, [])
 
   const value = useMemo(
     () => ({

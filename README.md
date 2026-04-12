@@ -37,7 +37,7 @@ docker compose up --build
 ```
 
 - **Frontend (static build):** http://localhost:3000  
-- **API:** http://localhost:4000  
+- **API:** http://localhost:4001  
 
 The UI still uses the **mock** client until you point it at the API (see section 7).
 
@@ -78,15 +78,15 @@ Seed also creates one project and three tasks (`todo`, `in_progress`, `done`).
 
 ## 6. API reference
 
-Base URL: `http://localhost:4000` (when using Compose).  
+Base URL: `http://localhost:4001` (when using Compose).  
 `Content-Type: application/json` on all JSON bodies.
 
 **Response envelope:** success responses use  
 `{ "success": true, "message": "<string>", "data": <payload> }`.  
-Errors use  
-`{ "success": false, "message": "<string>", "data": null }`  
-or, for validation,  
-`{ "success": false, "message": "validation failed", "data": { "fields": { "email": "is required" } } }`.
+Most errors use  
+`{ "success": false, "message": "<string>", "data": null }`.  
+**Validation errors (HTTP 400)** use a flat body (no `success` field):  
+`{ "error": "validation failed", "fields": { "email": "Email is required" } }`.
 
 ### Auth
 
@@ -96,20 +96,19 @@ or, for validation,
 { "name": "Jane Doe", "email": "jane@example.com", "password": "secret123" }
 ```
 
-Response:
+Response (no JWT — sign in with **POST /auth/login** afterward):
 
 ```json
 {
   "success": true,
   "message": "Registration successful",
   "data": {
-    "token": "<jwt>",
     "user": { "id": "uuid", "name": "Jane Doe", "email": "jane@example.com" }
   }
 }
 ```
 
-**POST /auth/login** — 200, same `data` shape with `"Login successful"`. Invalid credentials → **401** with `success: false` and `message: "unauthorized"`.
+**POST /auth/login** — 200, `data`: `{ "token": "<jwt>", "user": { "id", "name", "email" } }`, `"Login successful"`. Invalid credentials → **401** with `success: false` and `message: "unauthorized"`.
 
 ### Users (Bearer required)
 
@@ -121,9 +120,9 @@ Response:
 
 | Method | Path | Notes |
 |--------|------|--------|
-| GET | `/projects` | Projects you own or are assignee on |
+| GET | `/projects` | Query: `?page=1&limit=10` (defaults **1** / **10**, max `limit` **50**). `data`: `projects[]`, `total`, `page`, `limit`; each project includes `owner_name` |
 | POST | `/projects` | Body: `{ "name", "description?" }` — 201 |
-| GET | `/projects/:id` | Project + `tasks[]` (includes `created_by`) |
+| GET | `/projects/:id` | Project metadata only (list tasks via `GET /projects/:id/tasks`) |
 | PATCH | `/projects/:id` | Owner only; `{ "name?", "description?" }` |
 | DELETE | `/projects/:id` | Owner only — **200** with `data: null` |
 
@@ -131,23 +130,23 @@ Response:
 
 | Method | Path | Notes |
 |--------|------|--------|
-| GET | `/projects/:id/tasks` | Query: `?status=todo&assignee=<uuid>` |
+| GET | `/projects/:id/tasks` | Query: `status`, `assignee`, `page` (default **1**), `limit` (default **10**, max **50**). `data`: `tasks[]`, `total`, `page`, `limit`, `status_counts` (`todo` / `in_progress` / `done`, respecting `assignee` only) |
 | POST | `/projects/:id/tasks` | Body: `title`, optional `description`, `status`, `priority`, `assignee_id`, `due_date` — **201** |
 | PATCH | `/tasks/:id` | Partial update — **200** |
 | DELETE | `/tasks/:id` | **200** with `data: null`; allowed if project **owner** or task **creator** |
 
 ### Errors
 
-- **400** validation: `success: false`, `message: "validation failed"`, `data.fields` as above  
+- **400** validation: `{ "error": "validation failed", "fields": { "<field>": "<message>" } }` (no `success` envelope)  
 - **401** / **403** / **404**: `success: false`, `message` (`"unauthorized"`, `"forbidden"`, `"not found"`), `data: null`  
 - **400** / **409** (database constraints): short messages such as `Invalid id format`, `Invalid date or time value`, `Invalid reference: related record does not exist`, `This record already exists` when Postgres reports a known error class  
 - **500** (unexpected): `success: false` with a generic message (details stay in server logs only)
 
 ## 7. What you’d do with more time
 
-- **Wire the React app** to this API via `REACT_APP_API_URL` and a thin fetch client (replace `mockApi` imports).
+- **Frontend ↔ API:** set `REACT_APP_API_URL` (see `frontend/.env.example`); the app uses `frontend/src/api/apiService.ts` + `urls.ts` against the real backend (`mock/` is unused by the UI now).
 - **Refresh tokens**, rate limiting, and stricter CORS for production.
-- **Pagination** on `GET /projects` and task lists; **GET /projects/:id/stats** from the bonus brief.
+- **GET /projects/:id/stats** from the bonus brief.
 - **More integration tests** (CI job with Postgres service container); **Bruno/Postman** collection checked into `docs/`.
 - **Helmet**, request ID propagation, and migration tool (e.g. node-pg-migrate) with richer metadata instead of the minimal runner.
 

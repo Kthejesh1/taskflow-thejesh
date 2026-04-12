@@ -1,8 +1,9 @@
+/** Modal for new project: live name/description validation and duplicate-name check against current list. */
 import { useState } from 'react'
 import styled from 'styled-components'
 import { Modal } from '../libs/ui/Modal'
 import { Button } from '../libs/ui/Button'
-import { FieldGroup, FieldError, Input, Label } from '../libs/ui/Input'
+import { FieldGroup, FieldError, Input, Label, RequiredMark } from '../libs/ui/Input'
 import { TextArea } from '../libs/ui/TextArea'
 import { Alert } from '../libs/ui/Alert'
 import {
@@ -13,9 +14,7 @@ import {
   isProjectNameCreateReady,
   validateProjectCreateForm,
 } from '../lib/validation'
-import { createProject, MockApiError } from '../mock/mockApi'
-import type { Project } from '../mock/types'
-
+import { ApiError, createProjectApi } from '../api/apiService'
 const CharCount = styled.p`
   margin: ${({ theme }) => `${theme.space.xs} 0 0`};
   font-size: 0.75rem;
@@ -79,7 +78,7 @@ type Props = {
   token: string
   /** Lowercased names of projects the user already has (for case-insensitive uniqueness). */
   existingNamesLowercase: Set<string>
-  onCreated: (p: Project) => void
+  onCreated: () => void
 }
 
 export function ProjectCreateModal({
@@ -119,6 +118,8 @@ export function ProjectCreateModal({
   const liveDescIssue = getProjectDescriptionLiveIssue(description)
   const descErrorMessage = liveDescIssue ?? fieldErrors.description ?? null
   const canCreate = isProjectNameCreateReady(name, existingNamesLowercase)
+  const showNameError =
+    nameErrorMessage && (name.trim().length > 0 || Boolean(fieldErrors.name))
 
   async function handleSave() {
     setError(null)
@@ -130,15 +131,15 @@ export function ProjectCreateModal({
     setFieldErrors({})
     setSaving(true)
     try {
-      const p = await createProject(token, {
+      await createProjectApi(token, {
         name: name.trim(),
         description: description.trim() || undefined,
       })
-      onCreated(p)
+      onCreated()
       reset()
       onClose()
     } catch (e: unknown) {
-      if (e instanceof MockApiError) {
+      if (e instanceof ApiError) {
         const apiErr = e
         if (apiErr.fields) {
           const extra = apiErr.fields
@@ -175,12 +176,15 @@ export function ProjectCreateModal({
       }
     >
       {error && (
-        <Alert $tone="error" style={{ marginBottom: 16 }}>
+        <Alert $tone="error" style={{ marginBottom: '1rem' }}>
           {error}
         </Alert>
       )}
       <NameFieldBlock>
-        <Label htmlFor="proj-name">Name</Label>
+        <Label htmlFor="proj-name">
+          Name
+          <RequiredMark aria-hidden>*</RequiredMark>
+        </Label>
         <Input
           id="proj-name"
           value={name}
@@ -193,16 +197,14 @@ export function ProjectCreateModal({
               return next
             })
           }}
-          placeholder="Enter a name for your project..."
+          placeholder="e.g. Website redesign"
           maxLength={PROJECT_NAME_MAX_LEN}
           autoComplete="on"
-          aria-invalid={Boolean(name.trim().length > 0 && nameErrorMessage)}
-          aria-describedby={
-            name.trim().length > 0 && nameErrorMessage ? 'proj-name-error' : undefined
-          }
+          aria-invalid={Boolean(showNameError)}
+          aria-describedby={showNameError ? 'proj-name-error' : undefined}
         />
         <NameErrorSlot>
-          {name.trim().length > 0 && nameErrorMessage && (
+          {showNameError && (
             <NameFieldError id="proj-name-error" role="alert">
               {nameErrorMessage}
             </NameFieldError>
@@ -210,7 +212,7 @@ export function ProjectCreateModal({
         </NameErrorSlot>
       </NameFieldBlock>
       <FieldGroup>
-        <Label htmlFor="proj-desc">Description (optional)</Label>
+        <Label htmlFor="proj-desc">Description</Label>
         <DescFieldBlock>
           <DescriptionField
             id="proj-desc"
@@ -229,7 +231,7 @@ export function ProjectCreateModal({
             }}
             maxLength={PROJECT_DESCRIPTION_MAX_LEN}
             rows={6}
-            placeholder="Enter a description for your project..."
+            placeholder="Goals, scope, or links (optional)"
             aria-invalid={Boolean(descErrorMessage)}
             aria-describedby={
               [descErrorMessage ? 'proj-desc-error' : '', 'proj-desc-count']

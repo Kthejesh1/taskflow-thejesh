@@ -1,17 +1,19 @@
 import styled from 'styled-components'
 import { Link } from 'react-router-dom'
+import { ThemeToggleButton } from './ThemeToggleButton'
 
 const Bar = styled.header`
   position: sticky;
   top: 0;
   z-index: ${({ theme }) => theme.zIndex.navbar};
   background: ${({ theme }) => theme.colors.surface};
-  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+  border-bottom: ${({ theme }) => theme.borders.hairline} solid
+    ${({ theme }) => theme.colors.border};
   box-shadow: ${({ theme }) => theme.shadow.sm};
 `
 
 const Inner = styled.div`
-  max-width: 1120px;
+  max-width: ${({ theme }) => theme.layout.contentMax};
   margin: 0 auto;
   padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
   display: flex;
@@ -36,27 +38,41 @@ const Brand = styled(Link)`
   }
 `
 
+const UserBlock = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: center;
+  gap: ${({ theme }) => theme.space['2xs']};
+  min-width: 0;
+  max-width: ${({ theme }) => theme.layout.userBlockNarrow};
+
+  @media (min-width: ${({ theme }) => theme.breakpoints.sm}) {
+    max-width: ${({ theme }) => theme.layout.userBlockWide};
+  }
+`
+
 const UserMeta = styled.span`
   font-size: 0.875rem;
   color: ${({ theme }) => theme.colors.textMuted};
-  max-width: 160px;
+  width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-
-  @media (min-width: ${({ theme }) => theme.breakpoints.sm}) {
-    max-width: 240px;
-  }
 `
 
 const LogoutBtn = styled.button`
   background: none;
   border: none;
-  padding: ${({ theme }) => theme.space.sm};
+  padding: 0;
+  margin: 0;
+  align-self: flex-start;
   font-size: 0.875rem;
   font-weight: 600;
+  line-height: 1.2;
   color: ${({ theme }) => theme.colors.primary};
   cursor: pointer;
+  text-align: left;
 
   &:hover {
     text-decoration: underline;
@@ -73,10 +89,13 @@ export function Navbar({ userName, onLogout }: NavbarProps) {
     <Bar>
       <Inner>
         <Brand to="/projects">TaskFlow</Brand>
-        <UserMeta title={userName}>{userName}</UserMeta>
-        <LogoutBtn type="button" onClick={onLogout}>
-          Log out
-        </LogoutBtn>
+        <UserBlock>
+          <UserMeta title={userName}>{userName}</UserMeta>
+          <LogoutBtn type="button" onClick={onLogout}>
+            Log out
+          </LogoutBtn>
+        </UserBlock>
+        <ThemeToggleButton />
       </Inner>
     </Bar>
   )

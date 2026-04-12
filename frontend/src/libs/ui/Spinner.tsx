@@ -7,9 +7,9 @@ const spin = keyframes`
 `
 
 const Ring = styled.div`
-  width: 40px;
-  height: 40px;
-  border: 3px solid ${({ theme }) => theme.colors.border};
+  width: 2.5rem;
+  height: 2.5rem;
+  border: ${({ theme }) => theme.focus.ringSpread} solid ${({ theme }) => theme.colors.border};
   border-top-color: ${({ theme }) => theme.colors.primary};
   border-radius: 50%;
   animation: ${spin} 0.7s linear infinite;
@@ -17,15 +17,31 @@ const Ring = styled.div`
 
 const Wrap = styled.div`
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: ${({ theme }) => theme.space.md};
   padding: ${({ theme }) => theme.space.xxl};
 `
 
-export function Spinner() {
+const Message = styled.p`
+  margin: 0;
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.colors.textMuted};
+  text-align: center;
+  max-width: ${({ theme }) => theme.layout.spinnerTextMax};
+`
+
+type SpinnerProps = {
+  /** Short hint shown under the ring (e.g. “Loading projects…”). */
+  message?: string
+}
+
+export function Spinner({ message }: SpinnerProps) {
   return (
-    <Wrap role="status" aria-label="Loading">
+    <Wrap role="status" aria-live="polite" aria-label={message ?? 'Loading'}>
       <Ring />
+      {message ? <Message>{message}</Message> : null}
     </Wrap>
   )
 }

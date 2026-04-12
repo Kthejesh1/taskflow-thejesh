@@ -7,6 +7,7 @@ import { RegisterPage } from './pages/RegisterPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { ProjectDetailPage } from './pages/ProjectDetailPage'
 
+/** Top-level routes: public auth pages, then shell-wrapped app behind `ProtectedRoute`. */
 function App() {
   return (
     <AuthProvider>

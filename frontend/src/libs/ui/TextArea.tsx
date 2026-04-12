@@ -3,9 +3,9 @@ import styled from 'styled-components'
 export const TextArea = styled.textarea`
   display: block;
   width: 100%;
-  min-height: 88px;
+  min-height: 5.5rem;
   padding: ${({ theme }) => `${theme.space.sm} ${theme.space.md}`};
-  border: 1px solid ${({ theme }) => theme.colors.border};
+  border: ${({ theme }) => theme.borders.hairline} solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.sm};
   background: ${({ theme }) => theme.colors.surface};
   color: ${({ theme }) => theme.colors.text};
@@ -15,7 +15,8 @@ export const TextArea = styled.textarea`
   &:focus {
     outline: none;
     border-color: ${({ theme }) => theme.colors.primary};
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    box-shadow: 0 0 0 ${({ theme }) => theme.focus.ringSpread}
+      ${({ theme }) => theme.colors.focusRing};
   }
 
   &::placeholder {

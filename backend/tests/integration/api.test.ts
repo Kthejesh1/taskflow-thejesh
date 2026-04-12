@@ -40,6 +40,18 @@ describe.skipIf(!hasDb)('HTTP API (integration)', () => {
     expect(res.body.message).toBe('unauthorized')
   })
 
+  it('POST /auth/login validation returns flat error + fields', async () => {
+    const res = await request(app).post('/auth/login').send({})
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({
+      error: 'validation failed',
+      fields: {
+        email: 'Email is required',
+        password: 'Password is required',
+      },
+    })
+  })
+
   it('GET /projects without token returns 401', async () => {
     const res = await request(app).get('/projects')
     expect(res.status).toBe(401)
@@ -63,6 +75,9 @@ describe.skipIf(!hasDb)('HTTP API (integration)', () => {
     expect(res.status).toBe(200)
     expect(res.body.success).toBe(true)
     expect(Array.isArray(res.body.data.projects)).toBe(true)
+    expect(typeof res.body.data.total).toBe('number')
+    expect(res.body.data.page).toBe(1)
+    expect(typeof res.body.data.limit).toBe('number')
     const ids = res.body.data.projects.map((p: { id: string }) => p.id)
     expect(ids).toContain(seedProjectId)
   })
@@ -74,6 +89,12 @@ describe.skipIf(!hasDb)('HTTP API (integration)', () => {
       .set('Authorization', `Bearer ${token}`)
     expect(res.status).toBe(200)
     expect(res.body.success).toBe(true)
+    expect(typeof res.body.data.total).toBe('number')
+    expect(res.body.data.status_counts).toMatchObject({
+      todo: expect.any(Number),
+      in_progress: expect.any(Number),
+      done: expect.any(Number),
+    })
     const ids = res.body.data.tasks.map((t: { id: string }) => t.id)
     expect(ids).toContain(seedTaskTodo)
     expect(res.body.data.tasks.every((t: { status: string }) => t.status === 'todo')).toBe(

@@ -13,6 +13,7 @@ import { requireAuth } from './middleware/auth.js'
 import { errorHandler } from './middleware/error.js'
 import { HttpError } from './errors.js'
 
+/** Express app factory: middleware order matters (CORS → JSON → logging → routes → 404 → errors). */
 export function createApp(logger: Logger): express.Application {
   const app = express()
   app.disable('x-powered-by')
@@ -37,6 +38,7 @@ export function createApp(logger: Logger): express.Application {
 
   app.use('/auth', authRouter)
 
+  // Register nested project task routes before `/projects` so `/projects/:id/tasks` matches correctly.
   app.use(
     '/projects/:projectId/tasks',
     requireAuth,

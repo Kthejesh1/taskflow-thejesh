@@ -1,3 +1,4 @@
+/** Centered overlay dialog with scrollable body (e.g. create project). */
 import { useEffect } from 'react'
 import styled from 'styled-components'
 import { Button } from './Button'
@@ -24,9 +25,12 @@ const Panel = styled.div<{ $size?: PanelSize }>`
   background: ${({ theme }) => theme.colors.surface};
   border-radius: ${({ theme }) => theme.radii.lg};
   width: 100%;
-  max-width: ${({ $size }) => ($size === 'lg' ? '640px' : '480px')};
-  max-height: ${({ $size }) =>
-    $size === 'lg' ? 'min(92vh, 820px)' : 'min(90vh, 640px)'};
+  max-width: ${({ theme, $size }) =>
+    $size === 'lg' ? theme.layout.modalWide : theme.layout.modalNarrow};
+  max-height: ${({ theme, $size }) =>
+    $size === 'lg'
+      ? `min(92vh, ${theme.layout.modalMaxTallLg})`
+      : `min(90vh, ${theme.layout.modalMaxTallSm})`};
   overflow: auto;
   box-shadow: ${({ theme }) => theme.shadow.md};
 `
@@ -37,7 +41,8 @@ const Header = styled.div`
   justify-content: space-between;
   gap: ${({ theme }) => theme.space.md};
   padding: ${({ theme }) => theme.space.md} ${({ theme }) => theme.space.lg};
-  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+  border-bottom: ${({ theme }) => theme.borders.hairline} solid
+    ${({ theme }) => theme.colors.border};
 `
 
 const Title = styled.h2`
@@ -57,7 +62,8 @@ const Footer = styled.div`
   justify-content: flex-end;
   gap: ${({ theme }) => theme.space.sm};
   padding: ${({ theme }) => theme.space.md} ${({ theme }) => theme.space.lg};
-  border-top: 1px solid ${({ theme }) => theme.colors.border};
+  border-top: ${({ theme }) => theme.borders.hairline} solid
+    ${({ theme }) => theme.colors.border};
 `
 
 export type ModalSize = PanelSize

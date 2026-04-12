@@ -1,5 +1,6 @@
 import { pool } from './pool.js'
 
+/** User may see a project if they own it or are assignee on any task in that project. */
 export async function canAccessProject(
   userId: string,
   projectId: string,

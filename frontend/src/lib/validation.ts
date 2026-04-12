@@ -1,3 +1,7 @@
+/**
+ * Client-side validation for forms. Project/task field rules align with the backend where possible
+ * so users see issues before the request; auth rules are UI-only checks.
+ */
 export type FieldErrors = Record<string, string>
 
 export const PROJECT_NAME_MAX_LEN = 100
@@ -13,27 +17,51 @@ export const PROJECT_NAME_INVALID_CHARS_MSG =
 
 export const PROJECT_NAME_DUPLICATE_MSG = 'This name is already in use.'
 
-/** Name rules only (no uniqueness). `nameTrimmed` should already be trimmed. */
-export function getProjectNameValidationError(nameTrimmed: string): string | null {
-  if (!nameTrimmed) {
-    return 'Required'
+/** Shared rules for project name and task title (trimmed value). */
+function getSingleLineFieldValidationError(
+  valueTrimmed: string,
+  requiredMessage: string,
+  maxLen: number,
+): string | null {
+  if (!valueTrimmed) {
+    return requiredMessage
   }
-  if (nameTrimmed.length > PROJECT_NAME_MAX_LEN) {
-    return `Max ${PROJECT_NAME_MAX_LEN} characters.`
+  if (valueTrimmed.length > maxLen) {
+    return `Max ${maxLen} characters.`
   }
-  if (!PROJECT_NAME_CHARS.test(nameTrimmed)) {
+  if (!PROJECT_NAME_CHARS.test(valueTrimmed)) {
     return PROJECT_NAME_INVALID_CHARS_MSG
   }
-  if (nameTrimmed.startsWith('-') || nameTrimmed.startsWith('.')) {
+  if (valueTrimmed.startsWith('-') || valueTrimmed.startsWith('.')) {
     return "Can't start with - or ."
   }
-  if (nameTrimmed.endsWith('-') || nameTrimmed.endsWith('.')) {
+  if (valueTrimmed.endsWith('-') || valueTrimmed.endsWith('.')) {
     return "Can't end with - or ."
   }
-  if (nameTrimmed.includes('..')) {
+  if (valueTrimmed.includes('..')) {
     return "Can't use .."
   }
   return null
+}
+
+/** Name rules only (no uniqueness). `nameTrimmed` should already be trimmed. */
+export function getProjectNameValidationError(nameTrimmed: string): string | null {
+  return getSingleLineFieldValidationError(
+    nameTrimmed,
+    'Name is required',
+    PROJECT_NAME_MAX_LEN,
+  )
+}
+
+export const TASK_TITLE_MAX_LEN = PROJECT_NAME_MAX_LEN
+
+/** Title rules (same character/length rules as project name). */
+export function getTaskTitleValidationError(titleTrimmed: string): string | null {
+  return getSingleLineFieldValidationError(
+    titleTrimmed,
+    'Title is required',
+    TASK_TITLE_MAX_LEN,
+  )
 }
 
 /** Optional description: empty / whitespace-only skips checks. */
@@ -131,8 +159,8 @@ export function validateLogin(input: {
   password: string
 }): FieldErrors | null {
   const f: FieldErrors = {}
-  if (!input.email.trim()) f.email = 'is required'
-  if (!input.password) f.password = 'is required'
+  if (!input.email.trim()) f.email = 'Email is required'
+  if (!input.password) f.password = 'Password is required'
   return Object.keys(f).length ? f : null
 }
 
@@ -142,18 +170,39 @@ export function validateRegister(input: {
   password: string
 }): FieldErrors | null {
   const f: FieldErrors = {}
-  if (!input.name.trim()) f.name = 'is required'
-  if (!input.email.trim()) f.email = 'is required'
+  if (!input.name.trim()) f.name = 'Name is required'
+  if (!input.email.trim()) f.email = 'Email is required'
   else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) {
-    f.email = 'must be a valid email'
+    f.email = 'Enter a valid email address'
   }
-  if (!input.password) f.password = 'is required'
-  else if (input.password.length < 6) f.password = 'must be at least 6 characters'
+  if (!input.password) f.password = 'Password is required'
+  else if (input.password.length < 6) f.password = 'Password must be at least 6 characters'
   return Object.keys(f).length ? f : null
 }
 
-export function validateTaskTitle(title: string): FieldErrors | null {
+export function validateTaskTitleField(title: string): FieldErrors | null {
+  const err = getTaskTitleValidationError(title.trim())
+  return err ? { title: err } : null
+}
+
+export function validateTaskForm(title: string, description: string): FieldErrors | null {
   const f: FieldErrors = {}
-  if (!title.trim()) f.title = 'is required'
+  const titleErr = validateTaskTitleField(title)
+  if (titleErr) Object.assign(f, titleErr)
+  const descErr = validateProjectDescriptionField(description)
+  if (descErr) Object.assign(f, descErr)
   return Object.keys(f).length ? f : null
+}
+
+/** Live validation while typing: no message if title is empty/whitespace-only. */
+export function getTaskTitleLiveIssue(title: string): string | null {
+  const t = title.trim()
+  if (!t) return null
+  return getTaskTitleValidationError(t)
+}
+
+export function isTaskTitleSaveReady(title: string): boolean {
+  const t = title.trim()
+  if (!t) return false
+  return getTaskTitleLiveIssue(title) === null
 }

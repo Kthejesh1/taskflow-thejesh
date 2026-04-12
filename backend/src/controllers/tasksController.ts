@@ -49,7 +49,7 @@ export async function updateTask(
     }>
     const fields: Record<string, string> = {}
     if (body.title !== undefined && !String(body.title).trim()) {
-      fields.title = 'is required'
+      fields.title = 'Title is required'
     }
     if (body.status !== undefined && !STATUSES.has(body.status)) {
       fields.status = 'invalid'

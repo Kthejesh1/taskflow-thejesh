@@ -6,6 +6,7 @@ import { HttpError, validationError } from '../errors.js'
 import { pool } from '../db/pool.js'
 import { sendSuccess } from '../util/apiResponse.js'
 
+/** JWT payload fields must stay in sync with `middleware/auth.ts` (`user_id`, `email`). */
 function signToken(userId: string, email: string): string {
   return jwt.sign(
     { user_id: userId, email, sub: userId },
@@ -25,9 +26,9 @@ export async function register(
     const name = (body.name ?? '').trim()
     const email = (body.email ?? '').trim().toLowerCase()
     const password = body.password ?? ''
-    if (!name) fields.name = 'is required'
-    if (!email) fields.email = 'is required'
-    if (!password) fields.password = 'is required'
+    if (!name) fields.name = 'Name is required'
+    if (!email) fields.email = 'Email is required'
+    if (!password) fields.password = 'Password is required'
     if (Object.keys(fields).length) {
       throw validationError(fields)
     }
@@ -45,9 +46,7 @@ export async function register(
       [name, email, hash],
     )
     const user = ins.rows[0]
-    const token = signToken(user.id, user.email)
     sendSuccess(res, 201, 'Registration successful', {
-      token,
       user: { id: user.id, name: user.name, email: user.email },
     })
   } catch (e) {
@@ -65,8 +64,8 @@ export async function login(
     const fields: Record<string, string> = {}
     const email = (body.email ?? '').trim().toLowerCase()
     const password = body.password ?? ''
-    if (!email) fields.email = 'is required'
-    if (!password) fields.password = 'is required'
+    if (!email) fields.email = 'Email is required'
+    if (!password) fields.password = 'Password is required'
     if (Object.keys(fields).length) {
       throw validationError(fields)
     }

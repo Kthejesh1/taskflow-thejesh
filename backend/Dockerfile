@@ -17,5 +17,5 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/migrations ./migrations
 COPY docker-entrypoint.sh ./
 RUN chmod +x docker-entrypoint.sh
-EXPOSE 4000
+EXPOSE 4001
 ENTRYPOINT ["./docker-entrypoint.sh"]
